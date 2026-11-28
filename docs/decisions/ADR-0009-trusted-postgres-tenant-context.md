@@ -64,6 +64,61 @@ Les fonctions utilisent un `search_path` fixé à `pg_catalog`, des références
 qualifiées et des droits EXECUTE ciblés. La fonction de vérification interne
 n'est pas exécutable par PUBLIC/runtime.
 
+## Question de revue — cardinalité du contexte par transaction
+
+La fonction prototype `set_tenant_context(text)` calcule une clé de lock à partir
+de l'identité validée, du PID backend et de l'identifiant de transaction, acquiert
+un advisory lock transactionnel pour cette clé, puis écrit les deux GUC. Elle ne
+vérifie pas explicitement si un contexte différent a déjà été fixé dans la même
+transaction.
+
+Chaque appel utilise une clé dérivée de l'identité fournie. Un lock transactionnel
+déjà acquis reste détenu jusqu'au commit ou au rollback ; l'acquisition d'un lock
+pour une autre identité ne constitue donc pas, à elle seule, une preuve que le
+premier contexte a été abandonné.
+
+Le test actuel démontre qu'une modification manuelle des GUC de A vers B ne valide
+pas B, puis que restaurer les GUC de A restaure l'accès A. Il **n'appelle pas**
+`set_tenant_context(token_b)` après `set_tenant_context(token_a)` dans la même
+transaction. Il ne démontre donc pas encore l'invariant « un seul contexte tenant
+par transaction ».
+
+Ce point est une question de contrat, pas une élévation sans credential : le
+scénario A/B suppose que le rôle runtime possède deux tokens bearer valides.
+
+Avant adoption, la revue doit choisir explicitement :
+
+1. **Contrat mono-contexte (recommandé par défaut)** : le premier contexte
+   validé fixe l'identité de la transaction ; un second appel avec une identité
+   différente échoue. Un appel répété avec la même identité doit avoir un
+   comportement documenté.
+2. **Contrat multi-contexte** : plusieurs identités sont permises dans une
+   transaction ; ce choix doit être documenté et les couches API/SQLAlchemy
+   doivent démontrer qu'une opération métier ne peut pas changer d'identité
+   involontairement.
+
+Preuves attendues si le contrat mono-contexte est retenu :
+
+- appels A puis B dans une même transaction : refus du second contexte ;
+- appels A puis B puis A : refus, sans restauration possible d'un ancien contexte ;
+- répétition de A : comportement explicitement testé ;
+- commit, rollback et réutilisation d'une connexion poolée : aucun contexte
+  résiduel ;
+- deux backends : aucune réutilisation croisée de contexte.
+
+## Révocation pendant une transaction
+
+La session, le statut utilisateur, le membership et l'organisation sont vérifiés
+lors de l'appel à `set_tenant_context`. Le helper `trusted_context_valid`
+vérifie ensuite le lock associé au contexte courant ; il ne relit pas la session
+à chaque évaluation RLS. Une révocation ou désactivation concurrente après
+l'acquisition du lock ne retire donc pas automatiquement ce lock déjà détenu.
+
+La revue doit définir si la révocation prend effet à la prochaine transaction ou
+si une sémantique plus immédiate est exigée, et fixer une durée maximale des
+transactions utilisant ce contexte. Des tests doivent couvrir la révocation et
+la désactivation pendant une transaction déjà ouverte, puis après commit/rollback.
+
 ## Limites et risques à lever avant adoption
 
 Ce résultat reste une preuve de concept, pas une solution production approuvée.
@@ -97,6 +152,9 @@ Ce résultat reste une preuve de concept, pas une solution production approuvée
 4. Tests de concurrence, de performance et de résistance au déni de service.
 5. Procédure de rotation et de restauration de la clé documentée et testée.
 6. Revue séparée des contextes agents/workers avant d'élargir l'accès.
+7. Contrat mono-contexte ou multi-contexte explicitement décidé et testé, y
+   compris les séquences A→B et A→B→A et la sémantique de révocation en
+   transaction longue.
 
 **Décision actuelle :** conserver les politiques actuelles fail-closed et leur
 limite documentée. Ne pas présenter ce prototype comme une isolation complète,
