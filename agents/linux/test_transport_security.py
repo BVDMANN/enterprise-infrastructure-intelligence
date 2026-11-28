@@ -6,7 +6,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from collector import AgentClient
+from collector import AgentClient, run_forever
 
 TOKEN = "eii_agent_transport-test-never-a-real-secret"
 
@@ -98,12 +98,23 @@ class AgentTransportSecurityTests(unittest.TestCase):
                 timeout=2,
             )
 
-            with self.assertRaisesRegex(RuntimeError, "HTTP 500") as raised:
-                client.heartbeat()
+            class StopAfterFirstWait:
+                stopped = False
 
-            message = str(raised.exception)
-            self.assertNotIn(TOKEN, message)
-            self.assertNotIn("internal diagnostic", message)
+                def is_set(self) -> bool:
+                    return self.stopped
+
+                def wait(self, _timeout: float) -> bool:
+                    self.stopped = True
+                    return True
+
+            with self.assertLogs("eii-linux-agent", level="ERROR") as captured:
+                run_forever(client, interval=10, stop_event=StopAfterFirstWait())
+
+            logged = "\n".join(captured.output)
+            self.assertIn("Agent API returned HTTP 500", logged)
+            self.assertNotIn(TOKEN, logged)
+            self.assertNotIn("internal diagnostic", logged)
             self.assertEqual(server.authorization, f"Bearer {TOKEN}")
         finally:
             self._stop_server(server, thread)
