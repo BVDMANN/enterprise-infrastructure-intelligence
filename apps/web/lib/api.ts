@@ -107,6 +107,25 @@ export interface InfrastructureAssetFilters {
   limit?: number;
 }
 
+export interface InfrastructureMetric {
+  id: string;
+  organization_id: string;
+  asset_id: string;
+  metric_name: string;
+  metric_value: string | number;
+  unit: string | null;
+  ingestion_source: "operator_api" | "agent_api";
+  recorded_at: string;
+  received_at: string;
+}
+
+export interface InfrastructureMetricFilters {
+  metric_name?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -220,6 +239,32 @@ export function getOrganizationInfrastructureAssets(
   return request<InfrastructureAsset[]>(
     infrastructureAssetsPath(organizationId) + (query ? "?" + query : ""),
   );
+}
+
+export function getInfrastructureAssetMetrics(
+  organizationId: string,
+  assetId: string,
+  filters: InfrastructureMetricFilters = {},
+): Promise<InfrastructureMetric[]> {
+  const params = new URLSearchParams();
+  const metricName = filters.metric_name?.trim();
+  if (metricName) params.set("metric_name", metricName);
+  if (filters.since) params.set("since", filters.since);
+  if (filters.until) params.set("until", filters.until);
+  if (filters.limit !== undefined) {
+    const boundedLimit = Number.isFinite(filters.limit)
+      ? Math.min(500, Math.max(1, Math.trunc(filters.limit)))
+      : 100;
+    params.set("limit", String(boundedLimit));
+  }
+
+  const path =
+    infrastructureAssetsPath(organizationId) +
+    "/" +
+    encodeURIComponent(assetId) +
+    "/metrics";
+  const query = params.toString();
+  return request<InfrastructureMetric[]>(path + (query ? "?" + query : ""));
 }
 
 export function createInfrastructureAsset(
