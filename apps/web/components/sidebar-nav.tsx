@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   Building2,
   LayoutDashboard,
   ScrollText,
@@ -15,6 +16,7 @@ const navigation = [
   { href: "/organisations", label: "Organisations", icon: Building2 },
   { href: "/users", label: "Utilisateurs & rôles", icon: Users },
   { href: "/infrastructure", label: "Infrastructure", icon: Server },
+  { href: "/infrastructure/metrics", label: "Métriques", icon: Activity },
   { href: "/audit", label: "Événements & audit", icon: ScrollText },
 ] as const;
 
@@ -25,7 +27,11 @@ export function SidebarNav() {
     <nav aria-label="Navigation principale" className="flex gap-1 overflow-x-auto px-3 pb-2 lg:block lg:space-y-1 lg:overflow-visible">
       {navigation.map(({ href, label, icon: Icon }) => {
         const active =
-          href === "/" ? pathname === "/" : pathname.startsWith(href);
+          href === "/"
+            ? pathname === "/"
+            : href === "/infrastructure"
+              ? pathname === "/infrastructure"
+              : pathname.startsWith(href);
 
         return (
           <Link
