@@ -247,7 +247,7 @@ export function getInfrastructureAssetMetrics(
   filters: InfrastructureMetricFilters = {},
 ): Promise<InfrastructureMetric[]> {
   const params = new URLSearchParams();
-  const metricName = filters.metric_name?.trim();
+  const metricName = filters.metric_name?.trim().toLowerCase();
   if (metricName) params.set("metric_name", metricName);
   if (filters.since) params.set("since", filters.since);
   if (filters.until) params.set("until", filters.until);
