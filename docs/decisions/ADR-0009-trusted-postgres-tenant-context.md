@@ -64,47 +64,47 @@ Les fonctions utilisent un `search_path` fixé à `pg_catalog`, des références
 qualifiées et des droits EXECUTE ciblés. La fonction de vérification interne
 n'est pas exécutable par PUBLIC/runtime.
 
-## Question de revue — cardinalité du contexte par transaction
+## Contrat mono-contexte — prototype CI isolé
 
-La fonction prototype `set_tenant_context(text)` calcule une clé de lock à partir
-de l'identité validée, du PID backend et de l'identifiant de transaction, acquiert
-un advisory lock transactionnel pour cette clé, puis écrit les deux GUC. Elle ne
-vérifie pas explicitement si un contexte différent a déjà été fixé dans la même
-transaction.
+Le lot de validation P1-A8 ajoute au **fixture PostgreSQL isolé** un contrat
+mono-contexte par transaction. Il ne modifie pas les migrations applicatives,
+les policies RLS métier ni le helper SQLAlchemy utilisé par l'API.
 
-Chaque appel utilise une clé dérivée de l'identité fournie. Un lock transactionnel
-déjà acquis reste détenu jusqu'au commit ou au rollback ; l'acquisition d'un lock
-pour une autre identité ne constitue donc pas, à elle seule, une preuve que le
-premier contexte a été abandonné.
+Le fixture utilise deux advisory locks distincts :
 
-Le test actuel démontre qu'une modification manuelle des GUC de A vers B ne valide
-pas B, puis que restaurer les GUC de A restaure l'accès A. Il **n'appelle pas**
-`set_tenant_context(token_b)` après `set_tenant_context(token_a)` dans la même
-transaction. Il ne démontre donc pas encore l'invariant « un seul contexte tenant
-par transaction ».
+1. Un marqueur transactionnel bigint dans un namespace EII réservé, avec le PID
+   PostgreSQL comme partie basse. Dans `pg_locks`, ce marqueur est distingué par
+   `objsubid = 1`.
+2. Le lock d'identité HMAC existant, calculé à partir de l'organisation, de
+   l'utilisateur, du PID et de l'identifiant de transaction. Il utilise la
+   variante à deux entiers (`objsubid = 2)) et reste la preuve d'autorisation
+   vérifiée par `trusted_context_valid`.
 
-Ce point est une question de contrat, pas une élévation sans credential : le
-scénario A/B suppose que le rôle runtime possède deux tokens bearer valides.
+Au premier appel valide, le fixture acquiert le marqueur puis le lock d'identité
+et fixe les deux GUC transactionnels. Lors d'un appel suivant :
 
-Avant adoption, la revue doit choisir explicitement :
+- le même token est idempotent uniquement si les deux GUC correspondent encore
+  à l'identité résolue et si `trusted_context_valid` confirme le lock initial ;
+- un token valide pour une autre identité est refusé avec SQLSTATE `25000` ;
+- des GUC effacés, modifiés ou falsifiés ne permettent pas de remplacer le
+  premier contexte, même si le caller présente ensuite un autre token valide ;
+- le marqueur transactionnel est libéré automatiquement au commit ou rollback.
 
-1. **Contrat mono-contexte (recommandé par défaut)** : le premier contexte
-   validé fixe l'identité de la transaction ; un second appel avec une identité
-   différente échoue. Un appel répété avec la même identité doit avoir un
-   comportement documenté.
-2. **Contrat multi-contexte** : plusieurs identités sont permises dans une
-   transaction ; ce choix doit être documenté et les couches API/SQLAlchemy
-   doivent démontrer qu'une opération métier ne peut pas changer d'identité
-   involontairement.
+Le fixture couvre maintenant les séquences A→B (B refusé), A→B→A (A reste le
+seul contexte valide), la répétition idempotente de A, la tentative de passer
+à B après falsification manuelle des GUC, puis un rollback suivi d'une nouvelle
+transaction autorisant B.
 
-Preuves attendues si le contrat mono-contexte est retenu :
+Le rôle runtime peut pré-acquérir le marqueur public pour faire échouer
+l'établissement du contexte dans sa propre transaction ; le comportement est
+fail-closed (refus), pas une possibilité de choisir un tenant. Ce point reste
+à inclure dans l'analyse de disponibilité/DoS avant toute adoption.
 
-- appels A puis B dans une même transaction : refus du second contexte ;
-- appels A puis B puis A : refus, sans restauration possible d'un ancien contexte ;
-- répétition de A : comportement explicitement testé ;
-- commit, rollback et réutilisation d'une connexion poolée : aucun contexte
-  résiduel ;
-- deux backends : aucune réutilisation croisée de contexte.
+**Limite inchangée :** cette preuve porte uniquement sur des tables, rôles,
+tokens et fonctions temporaires créés par le job CI. Elle ne démontre pas
+l'intégration du mécanisme à l'authentification réelle, aux transactions
+SQLAlchemy ou aux policies RLS métier en production. Aucun changement de
+production n'est revendiqué.
 
 ## Révocation pendant une transaction
 
