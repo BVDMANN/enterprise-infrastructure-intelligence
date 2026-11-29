@@ -594,9 +594,13 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                             USING ERRCODE = '28000';
                     END IF;
 
+                    -- Pin the private key row for the lifetime of this transaction.
+                    -- A privileged UPDATE-based rotation must wait until this
+                    -- tenant context is no longer active.
                     SELECT secret INTO v_secret
                     FROM "{schema}".context_keys
-                    WHERE singleton = true;
+                    WHERE singleton = true
+                    FOR SHARE;
                     IF v_secret IS NULL THEN
                         RAISE EXCEPTION 'trusted context key is unavailable'
                             USING ERRCODE = '55000';
@@ -1029,6 +1033,118 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                             )
                             is True
                         )
+
+            # A transaction pins the private context key until it completes.
+            # Rotation cannot change marker/identity derivation underneath tenant A.
+            rotation_secret = hashlib.sha256(
+                f"rotated-context-key:{suffix}".encode("utf-8")
+            ).digest()
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                connection.execute(
+                    text(
+                        f'INSERT INTO "{schema}".tenant_records '
+                        "(organization_id, payload) "
+                        "VALUES (:organization_id, 'key-rotation-a')"
+                    ),
+                    {"organization_id": organization_a},
+                )
+
+                with engine.connect() as rotation_connection:
+                    with rotation_connection.begin():
+                        rotation_connection.exec_driver_sql(
+                            f'SET LOCAL ROLE "{owner_role}"'
+                        )
+                        rotation_connection.exec_driver_sql(
+                            "SET LOCAL lock_timeout = '100ms'"
+                        )
+                        with pytest.raises(DBAPIError) as denied_key_rotation:
+                            with rotation_connection.begin_nested():
+                                rotation_connection.execute(
+                                    text(
+                                        f'UPDATE "{schema}".context_keys '
+                                        "SET secret = :secret WHERE singleton = true"
+                                    ),
+                                    {"secret": rotation_secret},
+                                )
+                        assert sqlstate(denied_key_rotation.value) == "55P03"
+
+                with pytest.raises(DBAPIError) as denied_key_switch:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_b},
+                        )
+                assert sqlstate(denied_key_switch.value) == "25000"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+
+            # Once A commits, rotation may replace the key. A later transaction
+            # can establish B using the new key, but A and B never share a tx.
+            with engine.begin() as rotation_connection:
+                rotation_connection.exec_driver_sql(
+                    f'SET LOCAL ROLE "{owner_role}"'
+                )
+                rotation_connection.execute(
+                    text(
+                        f'UPDATE "{schema}".context_keys '
+                        "SET secret = :secret WHERE singleton = true"
+                    ),
+                    {"secret": rotation_secret},
+                )
+
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_b},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_b
+                )
+                connection.execute(
+                    text(
+                        f'INSERT INTO "{schema}".tenant_records '
+                        "(organization_id, payload) "
+                        "VALUES (:organization_id, 'key-rotation-b')"
+                    ),
+                    {"organization_id": organization_b},
+                )
+
+            with engine.connect() as verification:
+                assert (
+                    verification.scalar(
+                        text(
+                            f'SELECT count(*) FROM "{schema}".tenant_records '
+                            "WHERE payload = 'key-rotation-a' "
+                            "AND organization_id = :organization_id"
+                        ),
+                        {"organization_id": organization_a},
+                    )
+                    == 1
+                )
+                assert (
+                    verification.scalar(
+                        text(
+                            f'SELECT count(*) FROM "{schema}".tenant_records '
+                            "WHERE payload = 'key-rotation-b' "
+                            "AND organization_id = :organization_id"
+                        ),
+                        {"organization_id": organization_b},
+                    )
+                    == 1
+                )
 
             # Releasing a savepoint preserves a context established inside it.
             # A later tenant switch must still be rejected by the outer transaction.
