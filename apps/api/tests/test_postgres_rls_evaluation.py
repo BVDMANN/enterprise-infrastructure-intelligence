@@ -1090,9 +1090,7 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
             # Once A commits, rotation may replace the key. A later transaction
             # can establish B using the new key, but A and B never share a tx.
             with engine.begin() as rotation_connection:
-                rotation_connection.exec_driver_sql(
-                    f'SET LOCAL ROLE "{owner_role}"'
-                )
+                rotation_connection.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
                 rotation_connection.execute(
                     text(
                         f'UPDATE "{schema}".context_keys '
@@ -1145,6 +1143,13 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     )
                     == 1
                 )
+                verification.execute(
+                    text(
+                        f'DELETE FROM "{schema}".tenant_records '
+                        "WHERE payload IN ('key-rotation-a', 'key-rotation-b')"
+                    )
+                )
+                verification.commit()
 
             # Releasing a savepoint preserves a context established inside it.
             # A later tenant switch must still be rejected by the outer transaction.
