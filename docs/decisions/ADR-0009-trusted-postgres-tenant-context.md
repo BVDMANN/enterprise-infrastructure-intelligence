@@ -221,6 +221,23 @@ vérifier l'ordre des verrous pris par les mutations multi-tables et tester les
 deadlocks ainsi que le comportement sous les niveaux d'isolation autres que
 READ COMMITTED. Cette preuve reste limitée au fixture CI.
 
+## Isolation REPEATABLE READ — snapshot antérieur à la révocation
+
+Le fixture teste également une transaction `REPEATABLE READ` qui établit son
+snapshot avant qu'une autre connexion ne révoque une session. Lorsque la
+première transaction tente ensuite `set_tenant_context`, le `SELECT ... FOR
+SHARE` rencontre une version de ligne modifiée après son snapshot et PostgreSQL
+renvoie SQLSTATE `40001` (serialization_failure). Le test vérifie que le
+savepoint récupère l'erreur sans établir de GUC tenant et que le rôle runtime
+ne voit toujours aucune ligne tenant. Une transaction `READ COMMITTED` fraîche
+voit ensuite la révocation et refuse le même token avec SQLSTATE `28000`.
+
+L'appelant doit abandonner la transaction `REPEATABLE READ` en échec et
+recommencer dans une nouvelle transaction si une reprise est appropriée ; il
+ne doit pas retenter l'établissement du contexte dans le même snapshot. Ce
+comportement est une preuve du fixture PostgreSQL isolé, pas une politique de
+retry implémentée dans l'API ou dans SQLAlchemy de production.
+
 ## Limites et risques à lever avant adoption
 
 Ce résultat reste une preuve de concept, pas une solution production approuvée.
