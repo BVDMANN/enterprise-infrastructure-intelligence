@@ -269,6 +269,7 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
     user_deleted_organization = uuid4()
     token_a = f"eii-test-session-a-{suffix}"
     token_b = f"eii-test-session-b-{suffix}"
+    token_c = f"eii-test-session-c-{suffix}"
     expired_token = f"eii-test-session-expired-{suffix}"
     revoked_token = f"eii-test-session-revoked-{suffix}"
     inactive_membership_token = f"eii-test-session-inactive-membership-{suffix}"
@@ -424,6 +425,7 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     "VALUES "
                     "(:hash_a, :org_a, :user_a, :future, NULL), "
                     "(:hash_b, :org_b, :user_b, :future, NULL), "
+                    "(:hash_c, :org_b, :user_b, :future, NULL), "
                     "(:hash_expired, :org_a, :user_a, :past, NULL), "
                     "(:hash_revoked, :org_a, :user_a, :future, :revoked), "
                     "(:hash_inactive_membership, :org_a, :user_inactive_membership, :future, NULL), "
@@ -434,6 +436,7 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                 {
                     "hash_a": token_hash(token_a),
                     "hash_b": token_hash(token_b),
+                    "hash_c": token_hash(token_c),
                     "hash_expired": token_hash(expired_token),
                     "hash_revoked": token_hash(revoked_token),
                     "hash_inactive_membership": token_hash(inactive_membership_token),
@@ -1633,6 +1636,76 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                 for statement, parameters in authorization_updates:
                     result = revoker.execute(text(statement), parameters)
                     assert result.rowcount == 1
+
+            # REPEATABLE READ keeps the snapshot taken before revocation.
+            # A later SELECT ... FOR SHARE must fail with serialization_failure
+            # rather than authorize from the stale session version.
+            connection.execution_options(isolation_level="REPEATABLE READ")
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                assert (
+                    connection.scalar(
+                        text(f'SELECT count(*) FROM "{schema}".tenant_records')
+                    )
+                    == 0
+                )
+
+                with engine.connect() as revoker:
+                    with revoker.begin():
+                        revoker.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
+                        revoked = revoker.execute(
+                            text(
+                                f'UPDATE "{schema}".sessions '
+                                "SET revoked_at = pg_catalog.clock_timestamp() "
+                                "WHERE token_hash = :token_hash"
+                            ),
+                            {"token_hash": token_hash(token_c)},
+                        )
+                        assert revoked.rowcount == 1
+
+                with pytest.raises(DBAPIError) as denied_stale_snapshot:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_c},
+                        )
+                assert sqlstate(denied_stale_snapshot.value) == "40001"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    is None
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT count(*) FROM "{schema}".tenant_records')
+                    )
+                    == 0
+                )
+            connection.execution_options(isolation_level="READ COMMITTED")
+
+            # A fresh READ COMMITTED transaction sees the committed revocation.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                with pytest.raises(DBAPIError) as denied_after_repeatable_read_revoke:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_c},
+                        )
+                assert sqlstate(denied_after_repeatable_read_revoke.value) == "28000"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    is None
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT count(*) FROM "{schema}".tenant_records')
+                    )
+                    == 0
+                )
 
             # If revocation owns the session row first, context establishment
             # waits (or fails closed on lock_timeout), then sees the revocation.
