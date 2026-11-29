@@ -110,13 +110,43 @@ Le fixture couvre maintenant les séquences A→B (B refusé), A→B→A (A rest
 seul contexte valide), la répétition idempotente de A, la tentative de passer
 à B après falsification manuelle des GUC, un rollback suivi d'une nouvelle
 transaction autorisant B, la contention non bloquante et la rotation de la clé
-entre deux transactions.
+sérialisée avec une transaction active.
 
 **Limite inchangée :** cette preuve porte uniquement sur des tables, rôles,
 tokens et fonctions temporaires créés par le job CI. Elle ne démontre pas
 l'intégration du mécanisme à l'authentification réelle, aux transactions
 SQLAlchemy ou aux policies RLS métier en production. Aucun changement de
 production n'est revendiqué.
+
+## Rotation concurrente de la clé privée
+
+La lecture de la ligne singleton `context_keys` dans
+`set_tenant_context` utilise `SELECT ... FOR SHARE`. Le verrou de ligne est
+conservé jusqu'au commit/rollback de la transaction qui a établi le contexte.
+Une rotation effectuée par `UPDATE context_keys SET secret = ...` entre donc
+en conflit avec les transactions actives qui utilisent cette clé et ne peut
+pas remplacer le secret au milieu d'une transaction.
+
+Le test à deux connexions vérifie le contrat suivant :
+
+- T établit A et écrit une ligne A ;
+- une connexion privilégiée tente de remplacer la clé avec un
+  `lock_timeout` de 100 ms : l'UPDATE est refusé avec SQLSTATE `55P03`
+  pendant que T reste ouverte ;
+- T ne peut pas remplacer A par B et conserve le contexte A ;
+- après le commit de T, la rotation réussit ;
+- une nouvelle transaction établit B avec la nouvelle clé et écrit B ;
+- les vérifications après commit retrouvent séparément la ligne A et la ligne B.
+
+La procédure de rotation doit mettre à jour la même ligne singleton dans une
+transaction ; elle doit prévoir un délai borné, la surveillance des transactions
+longues et une procédure de reprise si le verrou ne peut pas être obtenu.
+Une transaction de contexte longue retarde volontairement la rotation. Le
+verrouillage de ligne suppose également une transaction PostgreSQL non
+read-only ; le comportement en transaction strictement read-only doit être
+validé séparément avant toute intégration applicative. Cette preuve reste
+limitée au fixture CI et ne remplace pas une revue indépendante du cycle de vie
+des clés, du pool SQLAlchemy et des privilèges de rotation.
 
 ## Savepoints et sous-transactions — sémantique vérifiée
 
