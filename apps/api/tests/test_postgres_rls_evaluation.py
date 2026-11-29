@@ -636,10 +636,17 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
 
                     -- A transaction may establish only one tenant context.
                     -- Transaction-level locks are released on commit/rollback.
-                    PERFORM pg_catalog.pg_advisory_xact_lock(
+                    -- Never wait on a predictable marker key held by another backend.
+                    -- A conflicting advisory lock is an availability failure, not a reason
+                    -- to block an API transaction indefinitely.
+                    IF NOT pg_catalog.pg_try_advisory_xact_lock(
                         (4546889::bigint << 32) |
                         pg_catalog.pg_backend_pid()::bigint
-                    );
+                    ) THEN
+                        RAISE EXCEPTION
+                            'tenant context marker is locked by another backend'
+                            USING ERRCODE = '55P03';
+                    END IF;
 
                     SELECT secret INTO v_secret
                     FROM "{schema}".context_keys
@@ -890,6 +897,52 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                             },
                         )
                 assert sqlstate(denied_internal_helper.value) == "42501"
+
+            # A second backend can target the predictable PID-scoped marker key.
+            # Context establishment must fail fast, not block on that session lock.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                backend_pid = connection.scalar(
+                    text("SELECT pg_catalog.pg_backend_pid()")
+                )
+                marker_key = (4546889 << 32) | int(backend_pid)
+
+                with engine.connect() as lock_holder:
+                    with lock_holder.begin():
+                        lock_holder.exec_driver_sql(
+                            f'SET LOCAL ROLE "{runtime_role}"'
+                        )
+                        lock_holder.execute(
+                            text("SELECT pg_catalog.pg_advisory_lock(:key)"),
+                            {"key": marker_key},
+                        )
+                        try:
+                            with pytest.raises(DBAPIError) as denied_marker:
+                                with connection.begin_nested():
+                                    connection.execute(
+                                        text(
+                                            f'SELECT "{schema}".set_tenant_context(:token)'
+                                        ),
+                                        {"token": token_a},
+                                    )
+                            assert sqlstate(denied_marker.value) == "55P03"
+                        finally:
+                            assert lock_holder.scalar(
+                                text("SELECT pg_catalog.pg_advisory_unlock(:key)"),
+                                {"key": marker_key},
+                            ) is True
+
+                # Once the competing session lock is released, the same
+                # transaction can establish its tenant context normally.
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                assert str(
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                ) == str(organization_a)
 
             # A validated session creates a lock scoped to this backend and
             # transaction. Changing either GUC cannot retarget that lock.
