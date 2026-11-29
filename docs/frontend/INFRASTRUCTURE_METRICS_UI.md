@@ -34,9 +34,16 @@ from metric records as an authorization decision.
 ## Explicit limitations
 
 This page does not generate or simulate metrics. It displays only rows returned
-by the API. The operator write endpoint is part of the integrated backend.
-Agent credential lifecycle and ingestion are not included in this demo
-integration yet. This page does not submit samples.
+by the API. The operator write endpoint and agent ingestion endpoint are separate
+server capabilities; this page does not submit samples. The included Linux
+collector reads CPU, memory, root-filesystem and per-interface network counters
+from the host where it runs, then posts a heartbeat and metric batch using its
+enrolled credential. The credential determines the organization and asset.
+
+The collector is not started by Compose. Its systemd unit is documented and
+checked statically by CI; CI does not install or start it on a target host.
+This is a host collector only: no Proxmox API, guest/VM/container discovery or
+cluster membership is implemented.
 
 No packaged collector, automatic polling, live CPU/RAM view, alert threshold,
 incident workflow, chart aggregation or real-time transport is claimed. A

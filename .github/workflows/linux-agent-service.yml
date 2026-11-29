@@ -1,0 +1,42 @@
+name: Linux agent systemd unit
+
+on:
+  pull_request:
+    paths:
+      - "agents/linux/eii-agent.service"
+      - "agents/linux/test_service_unit.py"
+      - ".github/workflows/linux-agent-service.yml"
+  push:
+    branches: [main, develop]
+    paths:
+      - "agents/linux/eii-agent.service"
+      - "agents/linux/test_service_unit.py"
+      - ".github/workflows/linux-agent-service.yml"
+
+jobs:
+  systemd-unit:
+    name: Verify Linux agent systemd unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Test systemd hardening contract
+        run: python -m unittest discover -s agents/linux -p "test_service_unit.py" -v
+      - name: Verify unit syntax and referenced paths
+        run: |
+          command -v systemd-analyze
+          sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin eii-agent
+          sudo install -d -m 0755 /opt/eii-agent
+          sudo install -m 0644 agents/linux/collector.py /opt/eii-agent/collector.py
+          sudo install -d -m 0750 /etc/eii-agent
+          printf '%s\n' \
+            'EII_AGENT_API_URL=https://control.example.invalid' \
+            'EII_AGENT_TOKEN=eii_agent_test-token-never-a-real-secret' \
+            'EII_AGENT_INTERVAL_SECONDS=60' \
+            'EII_AGENT_LOG_LEVEL=INFO' \
+            | sudo tee /etc/eii-agent/agent.env >/dev/null
+          sudo chmod 0600 /etc/eii-agent/agent.env
+          sudo install -m 0644 agents/linux/eii-agent.service /etc/systemd/system/eii-agent.service
+          sudo systemd-analyze verify /etc/systemd/system/eii-agent.service

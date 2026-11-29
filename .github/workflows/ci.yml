@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: ruff check app tests
-      - run: ruff format --check app tests
+      - run: ruff format --check --diff app tests
       - run: python -m pytest tests -q
 
   api-postgres-integration:
@@ -127,6 +127,10 @@ jobs:
         run: python -m pytest tests/test_postgres_rls_application_tables.py -q
       - name: Verify infrastructure metrics RLS and append-only guards
         run: python -m pytest tests/test_postgres_rls_infrastructure_metrics.py -q
+      - name: Verify agent credential token lookup and tenant RLS
+        run: python -m pytest tests/test_postgres_rls_agent_credentials.py -q
+      - name: Verify agent metric ingestion tenant RLS
+        run: python -m pytest tests/test_postgres_rls_agent_ingestion.py -q
 
   api-postgres-rls-evaluation:
     name: PostgreSQL RLS evaluation (isolated prototype)
@@ -508,3 +512,16 @@ jobs:
             process.exit(2);
           }
           NODE
+
+  linux-agent:
+    name: Linux agent (compile / unit tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compile Linux collector
+        run: python -m compileall -q agents/linux
+      - name: Run Linux collector unit tests
+        run: python -m unittest discover -s agents/linux -p "test_*.py" -v
