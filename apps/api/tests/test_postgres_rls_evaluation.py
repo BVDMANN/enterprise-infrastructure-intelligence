@@ -558,6 +558,9 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     v_mac bytea;
                     v_high bigint;
                     v_low bigint;
+                    v_context_marker_present boolean;
+                    v_current_organization_id text;
+                    v_current_user_id text;
                 BEGIN
                     SELECT session_row.organization_id, session_row.user_id
                     INTO v_organization_id, v_user_id
@@ -584,6 +587,65 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     IF NOT FOUND THEN
                         RAISE EXCEPTION 'invalid or inactive tenant session'
                             USING ERRCODE = '28000';
+                    END IF;
+
+                    -- The bigint advisory lock is a transaction marker keyed by
+                    -- backend PID. Identity locks below use the two-int variant,
+                    -- so the marker cannot collide with an identity lock.
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_locks AS lock_row
+                        WHERE lock_row.locktype = 'advisory'
+                          AND lock_row.pid = pg_catalog.pg_backend_pid()
+                          AND lock_row.granted
+                          AND lock_row.objsubid = 1
+                          AND lock_row.classid::bigint = 4546889
+                          AND lock_row.objid::bigint =
+                              pg_catalog.pg_backend_pid()::bigint
+                    )
+                    INTO v_context_marker_present;
+
+                    IF v_context_marker_present THEN
+                        v_current_organization_id := NULLIF(
+                            pg_catalog.current_setting(
+                                'app.current_organization_id', true
+                            ),
+                            ''
+                        );
+                        v_current_user_id := NULLIF(
+                            pg_catalog.current_setting('app.current_user_id', true),
+                            ''
+                        );
+
+                        -- Repeating the same validated identity is idempotent.
+                        -- Any changed/cleared/forged GUC or different valid token
+                        -- fails closed and cannot replace the first context.
+                        IF v_current_organization_id IS DISTINCT FROM
+                               v_organization_id::text
+                           OR v_current_user_id IS DISTINCT FROM v_user_id::text
+                           OR NOT "{schema}".trusted_context_valid(
+                               v_organization_id, v_user_id
+                           )
+                        THEN
+                            RAISE EXCEPTION
+                                'tenant context is already fixed for this transaction'
+                                USING ERRCODE = '25000';
+                        END IF;
+                        RETURN;
+                    END IF;
+
+                    -- A transaction may establish only one tenant context.
+                    -- Transaction-level locks are released on commit/rollback.
+                    -- Never wait on a predictable marker key held by another backend.
+                    -- A conflicting advisory lock is an availability failure, not a reason
+                    -- to block an API transaction indefinitely.
+                    IF NOT pg_catalog.pg_try_advisory_xact_lock(
+                        (4546889::bigint << 32) |
+                        pg_catalog.pg_backend_pid()::bigint
+                    ) THEN
+                        RAISE EXCEPTION
+                            'tenant context marker is locked by another backend'
+                            USING ERRCODE = '55P03';
                     END IF;
 
                     SELECT secret INTO v_secret
@@ -836,6 +898,53 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         )
                 assert sqlstate(denied_internal_helper.value) == "42501"
 
+            # A second backend can target the predictable PID-scoped marker key.
+            # Context establishment must fail fast, not block on that session lock.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                backend_pid = connection.scalar(
+                    text("SELECT pg_catalog.pg_backend_pid()")
+                )
+                marker_key = (4546889 << 32) | int(backend_pid)
+
+                with engine.connect() as lock_holder:
+                    with lock_holder.begin():
+                        lock_holder.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                        lock_holder.execute(
+                            text("SELECT pg_catalog.pg_advisory_lock(:key)"),
+                            {"key": marker_key},
+                        )
+                        try:
+                            with pytest.raises(DBAPIError) as denied_marker:
+                                with connection.begin_nested():
+                                    connection.execute(
+                                        text(
+                                            f'SELECT "{schema}".set_tenant_context(:token)'
+                                        ),
+                                        {"token": token_a},
+                                    )
+                            assert sqlstate(denied_marker.value) == "55P03"
+                        finally:
+                            assert (
+                                lock_holder.scalar(
+                                    text("SELECT pg_catalog.pg_advisory_unlock(:key)"),
+                                    {"key": marker_key},
+                                )
+                                is True
+                            )
+
+                # Once the competing session lock is released, the same
+                # transaction can establish its tenant context normally.
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                assert str(
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                ) == str(organization_a)
+
             # A validated session creates a lock scoped to this backend and
             # transaction. Changing either GUC cannot retarget that lock.
             with connection.begin():
@@ -1002,6 +1111,122 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                             )
                             == 0
                         )
+
+            # A transaction is bound to its first validated tenant context.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+
+                # A -> B must fail without replacing A.
+                with pytest.raises(DBAPIError) as denied_context_switch:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_b},
+                        )
+                assert sqlstate(denied_context_switch.value) == "25000"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+                assert connection.scalars(
+                    text(
+                        f'SELECT payload FROM "{schema}".tenant_records '
+                        "ORDER BY payload"
+                    )
+                ).all() == ["tenant-a"]
+
+                # A -> B -> A is safe: B is rejected and the same A token is
+                # idempotent; no second identity lock is acquired.
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+
+                # A caller-settable GUC cannot be used to switch to B by then
+                # presenting B's otherwise valid token.
+                connection.execute(
+                    text(
+                        "SELECT pg_catalog.set_config("
+                        "'app.current_organization_id', :org, true), "
+                        "pg_catalog.set_config('app.current_user_id', :user, true)"
+                    ),
+                    {"org": str(organization_b), "user": str(user_b)},
+                )
+                with pytest.raises(DBAPIError) as denied_forged_switch:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_b},
+                        )
+                assert sqlstate(denied_forged_switch.value) == "25000"
+
+                # Restoring the original GUC values restores only the original
+                # validated context; it does not authorize tenant B.
+                connection.execute(
+                    text(
+                        "SELECT pg_catalog.set_config("
+                        "'app.current_organization_id', :org, true), "
+                        "pg_catalog.set_config('app.current_user_id', :user, true)"
+                    ),
+                    {"org": str(organization_a), "user": str(user_a)},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+                assert connection.scalars(
+                    text(
+                        f'SELECT payload FROM "{schema}".tenant_records '
+                        "ORDER BY payload"
+                    )
+                ).all() == ["tenant-a"]
+
+            # A rollback releases the marker lock; the same backend may then
+            # establish a different context in its next transaction.
+            rollback_transaction = connection.begin()
+            connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+            connection.execute(
+                text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                {"token": token_a},
+            )
+            assert (
+                connection.scalar(text(f'SELECT "{schema}".current_organization_id()'))
+                == organization_a
+            )
+            rollback_transaction.rollback()
+
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_b},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_b
+                )
 
             # A different valid session is authorized only for its own tenant.
             with connection.begin():
