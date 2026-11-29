@@ -45,6 +45,8 @@ def read_cpu_times(proc_root: Path = Path("/proc")) -> tuple[int, int]:
             if len(fields) < 4:
                 break
             values = [int(value) for value in fields[:8]]
+            if any(value < 0 for value in values):
+                raise ValueError("negative CPU counters in /proc/stat")
             idle = values[3] + (values[4] if len(values) > 4 else 0)
             return sum(values), idle
     raise ValueError("aggregate CPU counters are missing from /proc/stat")
@@ -106,7 +108,11 @@ def read_network_bytes(
             raise ValueError("unexpected interface counters in /proc/net/dev")
         if name in interfaces:
             raise ValueError("duplicate interface name in /proc/net/dev")
-        interfaces[name] = (int(fields[0]), int(fields[8]))
+        received_bytes = int(fields[0])
+        transmitted_bytes = int(fields[8])
+        if received_bytes < 0 or transmitted_bytes < 0:
+            raise ValueError("negative interface counters in /proc/net/dev")
+        interfaces[name] = (received_bytes, transmitted_bytes)
         if len(interfaces) > MAX_NETWORK_INTERFACES:
             raise ValueError(
                 f"more than {MAX_NETWORK_INTERFACES} network interfaces; "
