@@ -1120,6 +1120,14 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     )
                     == 1
                 )
+                # Keep the shared fixture's later tenant-b baseline unchanged.
+                verification.execute(
+                    text(
+                        f'DELETE FROM "{schema}".tenant_records '
+                        "WHERE payload = 'savepoint-rollback-b'"
+                    )
+                )
+                verification.commit()
 
             # A validated session creates a lock scoped to this backend and
             # transaction. Changing either GUC cannot retarget that lock.
