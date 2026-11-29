@@ -77,6 +77,7 @@ jobs:
       EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP: "false"
       EII_POSTGRES_INTEGRATION: "1"
       EII_POSTGRES_ROLE_SEPARATION: "1"
+      EII_POSTGRES_RLS_APPLICATION: "1"
     defaults:
       run:
         working-directory: apps/api
@@ -122,6 +123,10 @@ jobs:
         run: python -m pytest tests/test_postgres_role_separation.py -q
       - name: Verify concurrent owner demotions remain serialized
         run: python -m pytest tests/test_membership_postgres_concurrency.py -q
+      - name: Verify RLS on real application tables with runtime role
+        run: python -m pytest tests/test_postgres_rls_application_tables.py -q
+      - name: Verify infrastructure metrics RLS and append-only guards
+        run: python -m pytest tests/test_postgres_rls_infrastructure_metrics.py -q
 
   api-postgres-rls-evaluation:
     name: PostgreSQL RLS evaluation (isolated prototype)
@@ -378,7 +383,7 @@ jobs:
           version_rows=$(docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM alembic_version;" | tr -d '[:space:]')
           test "$version_rows" = "1"
           docker compose run --rm migrate alembic current
-          docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('organizations','users','memberships','roles','permissions','role_permissions','audit_events','invitations','infrastructure_assets');" | tr -d '[:space:]' | grep -qx 9
+          docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('organizations','users','memberships','roles','permissions','role_permissions','audit_events','invitations','infrastructure_assets','infrastructure_metrics');" | tr -d '[:space:]' | grep -qx 10
           docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='password_hash';" | tr -d '[:space:]' | grep -qx 1
       - name: Check simulation connector ran once
         run: |

@@ -34,8 +34,9 @@ from metric records as an authorization decision.
 ## Explicit limitations
 
 This page does not generate or simulate metrics. It displays only rows returned
-by the API. The operator write endpoint and agent ingestion endpoint are
-separate server capabilities; this page does not submit samples.
+by the API. The operator write endpoint is part of the integrated backend.
+Agent credential lifecycle and ingestion are not included in this demo
+integration yet. This page does not submit samples.
 
 No packaged collector, automatic polling, live CPU/RAM view, alert threshold,
 incident workflow, chart aggregation or real-time transport is claimed. A
