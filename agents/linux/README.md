@@ -114,10 +114,13 @@ directives before enabling the unit.
 
 The Compose smoke job also runs `agents/linux/compose_e2e_smoke.py` against the
 real API and PostgreSQL services. It creates an isolated CI tenant fixture,
-issues a short-lived asset credential through the operator API, runs one cycle
-of the actual Linux collector, and verifies the persisted `agent_api` metrics,
-asset heartbeat, credential digest and ingestion audit event. It then revokes
-the credential and checks that the next heartbeat is rejected with HTTP 401
+issues a short-lived asset credential through the operator API, first submits
+an intentionally unscoped agent batch containing caller-supplied organization
+and asset IDs and requires HTTP 422, then runs one cycle of the actual Linux
+collector. The final API/database checks verify that the rejected probe created
+no metric or audit event, then verify the persisted `agent_api` metrics, asset
+heartbeat, credential digest and ingestion audit event. It then revokes the
+credential and checks that the next heartbeat is rejected with HTTP 401
 without exposing the token in logs.
 
 This validates the collector-to-API ingestion path in a disposable CI stack.

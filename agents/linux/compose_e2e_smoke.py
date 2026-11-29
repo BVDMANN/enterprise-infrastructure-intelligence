@@ -172,9 +172,12 @@ def _api_request(
             status_code = response.status
             raw = response.read(1024 * 1024)
     except HTTPError as exc:
-        raise RuntimeError(
-            f"API request {method} {path} returned HTTP {exc.code}"
-        ) from None
+        if exc.code != expected_status:
+            raise RuntimeError(
+                f"API request {method} {path} returned HTTP {exc.code}"
+            ) from None
+        status_code = exc.code
+        raw = exc.read(1024 * 1024)
     if status_code != expected_status:
         raise RuntimeError(
             f"API request {method} {path} returned unexpected HTTP {status_code}"
@@ -280,6 +283,44 @@ def main() -> int:
     if "token" in listed[0] or "token_hash" in listed[0]:
         raise RuntimeError("Credential metadata endpoint exposed secret material")
 
+    # A bearer credential is already bound to one organization and asset.
+    # Caller-supplied scope identifiers must be rejected, not trusted or ignored.
+    unscoped_probe = _api_request(
+        operator,
+        "/api/v1/agent/metrics",
+        method="POST",
+        payload={
+            "organization_id": str(uuid.uuid4()),
+            "asset_id": str(uuid.uuid4()),
+            "samples": [
+                {
+                    "metric_name": "security.tenant_spoof_probe",
+                    "metric_value": "1",
+                    "unit": "count",
+                }
+            ],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+        expected_status=422,
+    )
+    error_details = (
+        unscoped_probe.get("detail")
+        if isinstance(unscoped_probe, dict)
+        else None
+    )
+    rejected_fields = {
+        tuple(item.get("loc", []))
+        for item in error_details
+        if isinstance(item, dict) and item.get("type") == "extra_forbidden"
+    } if isinstance(error_details, list) else set()
+    if not {
+        ("body", "organization_id"),
+        ("body", "asset_id"),
+    }.issubset(rejected_fields):
+        raise RuntimeError(
+            "Agent API did not explicitly reject caller-supplied tenant/asset identifiers"
+        )
+
     agent = AgentClient(API_URL, token)
     success_log = _run_one_cycle(agent, level=logging.INFO)
     if "Submitted " not in success_log:
@@ -294,6 +335,8 @@ def main() -> int:
     if any(item.get("ingestion_source") != "agent_api" for item in metrics):
         raise RuntimeError("Persisted metrics contain an unexpected ingestion source")
     metric_names = {item.get("metric_name") for item in metrics}
+    if "security.tenant_spoof_probe" in metric_names:
+        raise RuntimeError("Rejected tenant/asset spoofing probe was persisted as a metric")
     if not {"memory.used_bytes", "filesystem.root.used_bytes"}.issubset(metric_names):
         raise RuntimeError("Collector output is missing expected host metrics")
     if not asset.get("last_seen_at"):
@@ -344,7 +387,8 @@ def main() -> int:
         raise RuntimeError("Rejected post-revocation heartbeat changed asset presence")
 
     print(
-        "Compose E2E passed: Linux collector → heartbeat + "
+        "Compose E2E passed: tenant/asset overrides rejected (HTTP 422); "
+        "Linux collector → heartbeat + "
         f"{len(metrics)} persisted agent metrics + audit; credential revocation → HTTP 401."
     )
     return 0
