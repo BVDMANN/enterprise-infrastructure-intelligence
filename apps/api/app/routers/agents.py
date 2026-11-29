@@ -15,6 +15,7 @@ from app.core.authorization import (
     require_session_csrf,
 )
 from app.db.session import get_db
+from app.db.tenant_context import set_current_organization
 from app.models.agents import InfrastructureAgentCredential
 from app.models.identity import Organization, User
 from app.schemas.agents import (
@@ -102,6 +103,9 @@ def create_agent(
             },
         )
         db.commit()
+        # Commit clears transaction-local RLS settings; restore the member context
+        # before refreshing the credential under its tenant SELECT policy.
+        set_current_organization(db, organization.id, actor.id)
         db.refresh(created.credential)
     except IntegrityError as exc:
         db.rollback()
