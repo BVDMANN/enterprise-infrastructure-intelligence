@@ -110,6 +110,20 @@ target host, or prove compatibility with every Linux distribution. Confirm
 that the target distribution's systemd version supports the configured
 directives before enabling the unit.
 
+## CI end-to-end smoke
+
+The Compose smoke job also runs `agents/linux/compose_e2e_smoke.py` against the
+real API and PostgreSQL services. It creates an isolated CI tenant fixture,
+issues a short-lived asset credential through the operator API, runs one cycle
+of the actual Linux collector, and verifies the persisted `agent_api` metrics,
+asset heartbeat, credential digest and ingestion audit event. It then revokes
+the credential and checks that the next heartbeat is rejected with HTTP 401
+without exposing the token in logs.
+
+This validates the collector-to-API ingestion path in a disposable CI stack.
+It does not install or start the systemd unit on a target host and does not add
+Proxmox API integration or guest discovery.
+
 ## Delivery and operational limitations
 
 - The collector reports the host on which it runs; no Proxmox API, guest
