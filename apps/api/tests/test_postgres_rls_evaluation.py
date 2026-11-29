@@ -999,14 +999,18 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
             # later transaction must not block the same backend's new tenant.
             with engine.connect() as stale_lock_holder:
                 with stale_lock_holder.begin():
-                    stale_lock_holder.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                    stale_lock_holder.exec_driver_sql(
+                        f'SET LOCAL ROLE "{runtime_role}"'
+                    )
                     stale_lock_holder.execute(
                         text("SELECT pg_catalog.pg_advisory_lock(:key)"),
                         {"key": marker_key},
                     )
                     try:
                         with connection.begin():
-                            connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                            connection.exec_driver_sql(
+                                f'SET LOCAL ROLE "{runtime_role}"'
+                            )
                             connection.execute(
                                 text(f'SELECT "{schema}".set_tenant_context(:token)'),
                                 {"token": token_b},
