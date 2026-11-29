@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Exercise the real Linux collector against the Compose API and PostgreSQL.
+
+This script is intended for the disposable CI Compose stack. It creates one
+isolated tenant fixture through the database admin connection, uses the public
+operator/agent HTTP paths for all application operations, and leaves the
+fixture to the job's disposable Compose volume cleanup.
+"""
+
+from __future__ import annotations
+
+import http.cookiejar
+import io
+import json
+import logging
+import os
+import secrets
+import subprocess
+import uuid
+from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+
+from collector import AgentClient, run_forever
+
+API_URL = "http://127.0.0.1:8000"
+ORIGIN = "http://localhost:3000"
+ADMIN_DATABASE_URL = (
+    "postgresql+psycopg://eii:change_me_dev_only@db:5432/eii"
+)
+
+SEED_SCRIPT = r"""
+import json
+import os
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.models.identity import Membership, Organization, User
+from app.models.infrastructure import InfrastructureAsset
+from app.services.passwords import hash_password
+from app.services.rbac import create_default_roles_for_organization
+
+engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+with Session(engine) as db:
+    organization = Organization(
+        name="CI Agent E2E",
+        slug=os.environ["EII_E2E_SLUG"],
+    )
+    user = User(
+        email=os.environ["EII_E2E_EMAIL"],
+        display_name="CI Agent E2E Owner",
+        password_hash=hash_password(os.environ["EII_E2E_PASSWORD"]),
+    )
+    db.add_all([organization, user])
+    db.flush()
+
+    roles = create_default_roles_for_organization(db, organization.id)
+    owner_role = next(role for role in roles if role.name == "owner")
+    db.add(
+        Membership(
+            organization_id=organization.id,
+            user_id=user.id,
+            role_id=owner_role.id,
+        )
+    )
+    asset = InfrastructureAsset(
+        organization_id=organization.id,
+        name="CI Linux agent host",
+        asset_type="server",
+        external_id=os.environ["EII_E2E_EXTERNAL_ID"],
+        status="unknown",
+    )
+    db.add(asset)
+    db.commit()
+
+    print(json.dumps({
+        "organization_id": str(organization.id),
+        "user_id": str(user.id),
+        "asset_id": str(asset.id),
+    }))
+engine.dispose()
+"""
+
+VERIFY_SCRIPT = r"""
+import hashlib
+import json
+import os
+from uuid import UUID
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from app.models.agents import InfrastructureAgentCredential
+from app.models.audit import AuditEvent
+from app.models.infrastructure import InfrastructureAsset
+from app.models.infrastructure_metrics import InfrastructureMetric
+
+engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+organization_id = UUID(os.environ["EII_E2E_ORG_ID"])
+asset_id = UUID(os.environ["EII_E2E_ASSET_ID"])
+credential_id = UUID(os.environ["EII_E2E_CREDENTIAL_ID"])
+token = os.environ["EII_E2E_TOKEN"]
+
+with Session(engine) as db:
+    metrics = db.scalars(
+        select(InfrastructureMetric)
+        .where(InfrastructureMetric.organization_id == organization_id)
+        .where(InfrastructureMetric.asset_id == asset_id)
+    ).all()
+    asset = db.get(InfrastructureAsset, asset_id)
+    events = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.organization_id == organization_id)
+        .where(
+            AuditEvent.event_type == "infrastructure.agent.metrics.ingested"
+        )
+    ).all()
+    credential = db.get(InfrastructureAgentCredential, credential_id)
+
+    details = [event.details for event in events]
+    print(json.dumps({
+        "metric_count": len(metrics),
+        "metric_sources": sorted({item.ingestion_source for item in metrics}),
+        "asset_last_seen": asset is not None and asset.last_seen_at is not None,
+        "audit_count": len(events),
+        "audit_details": details,
+        "credential_digest_matches": (
+            credential is not None
+            and credential.token_hash == hashlib.sha256(token.encode("utf-8")).hexdigest()
+        ),
+        "token_absent_from_audit": token not in json.dumps(details, sort_keys=True),
+    }))
+engine.dispose()
+"""
+
+
+class _StopAfterOneCycle:
+    """Duck-typed stop event that lets run_forever execute exactly one cycle."""
+
+    def __init__(self) -> None:
+        self._finished = False
+
+    def is_set(self) -> bool:
+        return self._finished
+
+    def wait(self, _timeout: float | None = None) -> bool:
+        self._finished = True
+        return True
+
+
+def _compose_python(script: str, extra_env: dict[str, str]) -> dict[str, object]:
+    command = ["docker", "compose", "exec", "-T", "-e", f"DATABASE_URL={ADMIN_DATABASE_URL}"]
+    for key, value in extra_env.items():
+        command.extend(["-e", f"{key}={value}"])
+    command.extend(["api", "python", "-"])
+    completed = subprocess.run(
+        command,
+        input=script,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        detail = completed.stderr[-3000:].strip()
+        raise RuntimeError(
+            f"Compose database verification helper failed ({completed.returncode}): {detail}"
+        )
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    if not lines:
+        raise RuntimeError("Compose database helper returned no result")
+    try:
+        result = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        raise RuntimeError("Compose database helper returned invalid JSON") from None
+    if not isinstance(result, dict):
+        raise RuntimeError("Compose database helper returned an unexpected result")
+    return result
+
+
+def _api_request(
+    opener,
+    path: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, object] | None = None,
+    headers: dict[str, str] | None = None,
+    expected_status: int = 200,
+):
+    request_headers = {"Accept": "application/json"}
+    if headers:
+        request_headers.update(headers)
+    body = None
+    if payload is not None:
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        request_headers["Content-Type"] = "application/json"
+    request = Request(
+        f"{API_URL}{path}",
+        data=body,
+        headers=request_headers,
+        method=method,
+    )
+    try:
+        with opener.open(request, timeout=15) as response:
+            status_code = response.status
+            raw = response.read(1024 * 1024)
+    except HTTPError as exc:
+        raise RuntimeError(
+            f"API request {method} {path} returned HTTP {exc.code}"
+        ) from None
+    if status_code != expected_status:
+        raise RuntimeError(
+            f"API request {method} {path} returned unexpected HTTP {status_code}"
+        )
+    if not raw:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise RuntimeError(f"API request {method} {path} returned invalid JSON") from None
+
+
+def _run_one_cycle(client: AgentClient, *, level: int) -> str:
+    logger = logging.getLogger("eii-linux-agent")
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    previous_level = logger.level
+    logger.setLevel(level)
+    logger.addHandler(handler)
+    try:
+        run_forever(client, interval=10, stop_event=_StopAfterOneCycle())
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+        handler.close()
+    return stream.getvalue()
+
+
+def main() -> int:
+    suffix = uuid.uuid4().hex[:12]
+    email = f"ci-e2e-{suffix}@example.invalid"
+    password = secrets.token_urlsafe(24)
+    slug = f"ci-agent-e2e-{suffix}"
+    external_id = f"ci-agent-host-{suffix}"
+
+    seeded = _compose_python(
+        SEED_SCRIPT,
+        {
+            "EII_E2E_EMAIL": email,
+            "EII_E2E_PASSWORD": password,
+            "EII_E2E_SLUG": slug,
+            "EII_E2E_EXTERNAL_ID": external_id,
+        },
+    )
+    organization_id = str(seeded["organization_id"])
+    asset_id = str(seeded["asset_id"])
+    asset_path = (
+        f"/api/v1/organizations/{organization_id}/infrastructure/assets/{asset_id}"
+    )
+    credential_collection = f"{asset_path}/agents"
+
+    cookies = http.cookiejar.CookieJar()
+    operator = build_opener(HTTPCookieProcessor(cookies))
+    login = _api_request(
+        operator,
+        "/api/v1/auth/login",
+        method="POST",
+        payload={"email": email, "password": password},
+        headers={"Origin": ORIGIN},
+    )
+    csrf_token = str(login["csrf_token"])
+    operator_headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf_token}
+
+    created = _api_request(
+        operator,
+        credential_collection,
+        method="POST",
+        payload={"name": "ci-compose-e2e", "expires_in_days": 1},
+        headers=operator_headers,
+        expected_status=201,
+    )
+    credential_id = str(created["id"])
+    token = str(created["token"])
+    if not token.startswith("eii_agent_"):
+        raise RuntimeError("Credential creation returned an invalid token format")
+
+    listed = _api_request(operator, credential_collection)
+    if not isinstance(listed, list) or len(listed) != 1:
+        raise RuntimeError("Credential metadata listing returned an unexpected result")
+    if "token" in listed[0] or "token_hash" in listed[0]:
+        raise RuntimeError("Credential metadata endpoint exposed secret material")
+
+    agent = AgentClient(API_URL, token)
+    success_log = _run_one_cycle(agent, level=logging.INFO)
+    if "Submitted " not in success_log:
+        raise RuntimeError("Linux collector did not complete a successful ingestion cycle")
+    if token in success_log:
+        raise RuntimeError("Linux collector logs exposed the bearer token")
+
+    asset = _api_request(operator, asset_path)
+    metrics = _api_request(operator, f"{asset_path}/metrics?limit=100")
+    if not isinstance(metrics, list) or not metrics:
+        raise RuntimeError("No persisted metrics were returned by the tenant API")
+    if any(item.get("ingestion_source") != "agent_api" for item in metrics):
+        raise RuntimeError("Persisted metrics contain an unexpected ingestion source")
+    metric_names = {item.get("metric_name") for item in metrics}
+    if not {"memory.used_bytes", "filesystem.root.used_bytes"}.issubset(metric_names):
+        raise RuntimeError("Collector output is missing expected host metrics")
+    if not asset.get("last_seen_at"):
+        raise RuntimeError("Agent heartbeat did not update asset last_seen_at")
+
+    verified = _compose_python(
+        VERIFY_SCRIPT,
+        {
+            "EII_E2E_ORG_ID": organization_id,
+            "EII_E2E_ASSET_ID": asset_id,
+            "EII_E2E_CREDENTIAL_ID": credential_id,
+            "EII_E2E_TOKEN": token,
+        },
+    )
+    if verified.get("metric_count") != len(metrics):
+        raise RuntimeError("API and PostgreSQL metric counts do not match")
+    if verified.get("metric_sources") != ["agent_api"]:
+        raise RuntimeError("PostgreSQL contains an unexpected metric source")
+    if not verified.get("asset_last_seen"):
+        raise RuntimeError("PostgreSQL did not persist the agent heartbeat")
+    if verified.get("audit_count") != 1:
+        raise RuntimeError("Expected exactly one atomic agent-ingestion audit event")
+    audit_details = verified.get("audit_details", [{}])[0]
+    if audit_details.get("sample_count") != len(metrics):
+        raise RuntimeError("Audit event sample count does not match persisted metrics")
+    if audit_details.get("ingestion_source") != "agent_api":
+        raise RuntimeError("Audit event has an unexpected ingestion source")
+    if not verified.get("credential_digest_matches"):
+        raise RuntimeError("Stored agent credential is not the expected SHA-256 digest")
+    if not verified.get("token_absent_from_audit"):
+        raise RuntimeError("Audit event contains the bearer token")
+
+    _api_request(
+        operator,
+        f"{credential_collection}/{credential_id}",
+        method="DELETE",
+        headers=operator_headers,
+        expected_status=204,
+    )
+    revoked_log = _run_one_cycle(agent, level=logging.ERROR)
+    if "Agent API returned HTTP 401" not in revoked_log:
+        raise RuntimeError("Revoked credential was not rejected with HTTP 401")
+    if token in revoked_log:
+        raise RuntimeError("Collector logs exposed the revoked bearer token")
+
+    asset_after_revoke = _api_request(operator, asset_path)
+    if asset_after_revoke.get("last_seen_at") != asset.get("last_seen_at"):
+        raise RuntimeError("Rejected post-revocation heartbeat changed asset presence")
+
+    print(
+        "Compose E2E passed: Linux collector → heartbeat + "
+        f"{len(metrics)} persisted agent metrics + audit; credential revocation → HTTP 401."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
