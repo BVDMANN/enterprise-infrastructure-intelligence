@@ -77,7 +77,7 @@ Le fixture utilise deux advisory locks distincts :
    `objsubid = 1`.
 2. Le lock d'identité HMAC existant, calculé à partir de l'organisation, de
    l'utilisateur, du PID et de l'identifiant de transaction. Il utilise la
-   variante à deux entiers (`objsubid = 2)) et reste la preuve d'autorisation
+   variante à deux entiers (`objsubid = 2`) et reste la preuve d'autorisation
    vérifiée par `trusted_context_valid`.
 
 Au premier appel valide, le fixture acquiert le marqueur puis le lock d'identité
