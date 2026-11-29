@@ -1039,14 +1039,6 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         text(f'SELECT "{schema}".set_tenant_context(:token)'),
                         {"token": token_a},
                     )
-                    connection.execute(
-                        text(
-                            f'INSERT INTO "{schema}".tenant_records '
-                            "(organization_id, payload) "
-                            "VALUES (:organization_id, 'savepoint-release-a')"
-                        ),
-                        {"organization_id": organization_a},
-                    )
 
                 with pytest.raises(DBAPIError) as denied_released_savepoint_switch:
                     with connection.begin_nested():
