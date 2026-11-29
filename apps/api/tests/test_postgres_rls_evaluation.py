@@ -1030,6 +1030,105 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                             is True
                         )
 
+            # Releasing a savepoint preserves a context established inside it.
+            # A later tenant switch must still be rejected by the outer transaction.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                with connection.begin_nested():
+                    connection.execute(
+                        text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                        {"token": token_a},
+                    )
+                    connection.execute(
+                        text(
+                            f'INSERT INTO "{schema}".tenant_records '
+                            "(organization_id, payload) "
+                            "VALUES (:organization_id, 'savepoint-release-a')"
+                        ),
+                        {"organization_id": organization_a},
+                    )
+
+                with pytest.raises(DBAPIError) as denied_released_savepoint_switch:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_b},
+                        )
+                assert sqlstate(denied_released_savepoint_switch.value) == "25000"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+
+            # Rolling back the savepoint that first established A also rolls
+            # back its SET LOCAL values, transaction locks, and tenant writes.
+            # The outer transaction may then establish B; no A write survives.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                savepoint = connection.begin_nested()
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                connection.execute(
+                    text(
+                        f'INSERT INTO "{schema}".tenant_records '
+                        "(organization_id, payload) "
+                        "VALUES (:organization_id, 'savepoint-rollback-a')"
+                    ),
+                    {"organization_id": organization_a},
+                )
+                savepoint.rollback()
+
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    is None
+                )
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_b},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_b
+                )
+                connection.execute(
+                    text(
+                        f'INSERT INTO "{schema}".tenant_records '
+                        "(organization_id, payload) "
+                        "VALUES (:organization_id, 'savepoint-rollback-b')"
+                    ),
+                    {"organization_id": organization_b},
+                )
+
+            # Verify with the database owner connection after the outer commit:
+            # the rolled-back A write is absent and the subsequent B write exists.
+            with engine.connect() as verification:
+                assert (
+                    verification.scalar(
+                        text(
+                            f'SELECT count(*) FROM "{schema}".tenant_records '
+                            "WHERE payload = 'savepoint-rollback-a'"
+                        )
+                    )
+                    == 0
+                )
+                assert (
+                    verification.scalar(
+                        text(
+                            f'SELECT count(*) FROM "{schema}".tenant_records '
+                            "WHERE payload = 'savepoint-rollback-b'"
+                        )
+                    )
+                    == 1
+                )
+
             # A validated session creates a lock scoped to this backend and
             # transaction. Changing either GUC cannot retarget that lock.
             with connection.begin():
