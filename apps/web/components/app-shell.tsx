@@ -36,8 +36,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
             </div>
             <p className="mt-2 text-[11px] leading-5 text-slate-500">
-              Organisations et membres : API authentifiée. Infrastructure et audit :
-              données de démonstration.
+              Organisations, membres, inventaire et métriques : API authentifiée.
+              Journal d’audit : API, couverture partielle. Collecte automatique,
+              alertes et incidents : non intégrés.
             </p>
           </div>
           <p className="px-2 pt-4 text-[10px] text-slate-600">
