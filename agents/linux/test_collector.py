@@ -15,6 +15,7 @@ from collector import (
     _RejectRedirects,
     collect_metrics,
     cpu_utilization,
+    read_cpu_times,
     read_memory_bytes,
     read_network_bytes,
     validate_api_url,
