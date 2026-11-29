@@ -196,16 +196,30 @@ par un lock de session sans définir son déverrouillage et le reset du pool.
 
 ## Révocation pendant une transaction
 
-La session, le statut utilisateur, le membership et l'organisation sont vérifiés
-lors de l'appel à `set_tenant_context`. Le helper `trusted_context_valid`
-vérifie ensuite le lock associé au contexte courant ; il ne relit pas la session
-à chaque évaluation RLS. Une révocation ou désactivation concurrente après
-l'acquisition du lock ne retire donc pas automatiquement ce lock déjà détenu.
+Le premier SELECT de `set_tenant_context` verrouille avec `FOR SHARE` les
+lignes `session_row`, `organization_row`, `user_row` et `membership_row`
+pendant toute la transaction qui établit le contexte. La validation initiale
+est ainsi sérialisée avec les mutations de révocation, désactivation et
+suppression logique sur ces lignes :
 
-La revue doit définir si la révocation prend effet à la prochaine transaction ou
-si une sémantique plus immédiate est exigée, et fixer une durée maximale des
-transactions utilisant ce contexte. Des tests doivent couvrir la révocation et
-la désactivation pendant une transaction déjà ouverte, puis après commit/rollback.
+- Si le contexte acquiert les verrous en premier, les mutations concurrentes
+  attendent la fin de la transaction ; le fixture vérifie un refus par
+  `lock_timeout` (SQLSTATE `55P03`) puis leur réussite après commit.
+- Si la révocation détient déjà le verrou de session, l'établissement du
+  contexte attend ou échoue selon `lock_timeout`. Après le commit de la
+  révocation, une nouvelle tentative échoue avec SQLSTATE `28000`.
+- Le fixture vérifie également qu'après le refus aucun GUC tenant n'est posé
+  et aucune ligne tenant n'est visible.
+
+Le helper `trusted_context_valid` vérifie ensuite le lock HMAC associé au
+contexte ; il ne relit pas la session à chaque évaluation RLS. Le contrat est
+donc **transaction-bound** : une révocation ne coupe pas une transaction déjà
+autorisée, mais les nouvelles transactions voient la mutation une fois celle-ci
+commise. Les transactions longues peuvent retarder la révocation. Avant toute
+adoption applicative, il faut fixer des limites de durée et de `lock_timeout`,
+vérifier l'ordre des verrous pris par les mutations multi-tables et tester les
+deadlocks ainsi que le comportement sous les niveaux d'isolation autres que
+READ COMMITTED. Cette preuve reste limitée au fixture CI.
 
 ## Limites et risques à lever avant adoption
 

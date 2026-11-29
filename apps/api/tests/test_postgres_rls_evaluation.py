@@ -227,6 +227,7 @@ def test_rls_is_fail_closed_tenant_scoped_and_transaction_local() -> None:
                 )
                 assert context is None
                 assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+
     finally:
         try:
             with engine.begin() as cleanup:
@@ -587,7 +588,9 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         'sha256'
                     )
                       AND session_row.revoked_at IS NULL
-                      AND session_row.expires_at > pg_catalog.clock_timestamp();
+                      AND session_row.expires_at > pg_catalog.clock_timestamp()
+                    FOR SHARE OF
+                        session_row, organization_row, user_row, membership_row;
 
                     IF NOT FOUND THEN
                         RAISE EXCEPTION 'invalid or inactive tenant session'
@@ -1572,6 +1575,116 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     )
                     == 0
                 )
+            # The tenant context pins every authorization row until transaction
+            # end. Concurrent revocation/deactivation must not commit mid-context.
+            authorization_updates = (
+                (
+                    f'UPDATE "{schema}".sessions '
+                    "SET revoked_at = pg_catalog.clock_timestamp() "
+                    "WHERE token_hash = :token_hash",
+                    {"token_hash": token_hash(token_a)},
+                ),
+                (
+                    f'UPDATE "{schema}".memberships '
+                    "SET is_active = false "
+                    "WHERE organization_id = :organization_id "
+                    "AND user_id = :user_id",
+                    {"organization_id": organization_a, "user_id": user_a},
+                ),
+                (
+                    f'UPDATE "{schema}".users '
+                    "SET is_active = false WHERE id = :user_id",
+                    {"user_id": user_a},
+                ),
+                (
+                    f'UPDATE "{schema}".organizations '
+                    "SET deleted_at = pg_catalog.clock_timestamp() "
+                    "WHERE id = :organization_id",
+                    {"organization_id": organization_a},
+                ),
+            )
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+
+                with engine.connect() as revoker:
+                    with revoker.begin():
+                        revoker.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
+                        revoker.exec_driver_sql("SET LOCAL lock_timeout = '100ms'")
+                        for statement, parameters in authorization_updates:
+                            with pytest.raises(DBAPIError) as denied_update:
+                                with revoker.begin_nested():
+                                    revoker.execute(text(statement), parameters)
+                            assert sqlstate(denied_update.value) == "55P03"
+
+            # Once the context transaction commits, the same authorization
+            # mutations can complete.
+            with engine.begin() as revoker:
+                revoker.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
+                for statement, parameters in authorization_updates:
+                    result = revoker.execute(text(statement), parameters)
+                    assert result.rowcount == 1
+
+            # If revocation owns the session row first, context establishment
+            # waits (or fails closed on lock_timeout), then sees the revocation.
+            with engine.connect() as revoker:
+                with revoker.begin():
+                    revoker.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
+                    revoked = revoker.execute(
+                        text(
+                            f'UPDATE "{schema}".sessions '
+                            "SET revoked_at = pg_catalog.clock_timestamp() "
+                            "WHERE token_hash = :token_hash"
+                        ),
+                        {"token_hash": token_hash(token_b)},
+                    )
+                    assert revoked.rowcount == 1
+
+                    with connection.begin():
+                        connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                        connection.exec_driver_sql("SET LOCAL lock_timeout = '100ms'")
+                        with pytest.raises(DBAPIError) as denied_inflight:
+                            with connection.begin_nested():
+                                connection.execute(
+                                    text(
+                                        f'SELECT "{schema}".set_tenant_context('
+                                        ":token)"
+                                    ),
+                                    {"token": token_b},
+                                )
+                        assert sqlstate(denied_inflight.value) == "55P03"
+
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                with pytest.raises(DBAPIError) as denied_after_revoke:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_b},
+                        )
+                assert sqlstate(denied_after_revoke.value) == "28000"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    is None
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT count(*) FROM "{schema}".tenant_records')
+                    )
+                    == 0
+                )
+
     finally:
         try:
             with engine.begin() as cleanup:
