@@ -215,6 +215,11 @@ export default function InfrastructureMetricsPage() {
         </form>
       </section>
 
+      {organizations.isLoading && (
+        <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
+          Chargement des organisations…
+        </p>
+      )}
       {organizations.isError && <MetricError error={organizations.error} />}
       {organizations.isSuccess && organizations.data.length === 0 && (
         <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
