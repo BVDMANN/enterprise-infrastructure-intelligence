@@ -113,10 +113,11 @@ export default function InfrastructureMetricsPage() {
               Données issues des API authentifiées
             </h2>
             <p className="mt-1 text-sm leading-6 text-blue-900">
-              Cette page affiche les échantillons persistés par l’API opérateur authentifiée.
-              L’ingestion agent n’est pas encore intégrée à cette démonstration. Elle ne
-              lance pas de collecte automatique et ne fournit pas encore d’alertes,
-              d’incidents ou de rafraîchissement temps réel.
+              Cette page affiche les échantillons persistés par l’API opérateur authentifiée
+              ou l’ingestion agent enrôlée. Le collecteur Linux transmet les métriques
+              de l’hôte où il s’exécute ; il ne découvre pas Proxmox, les VM ou les
+              conteneurs. La page ne lance pas elle-même de collecte et ne fournit
+              pas encore d’alertes, d’incidents ou de rafraîchissement temps réel.
             </p>
           </div>
         </div>
@@ -268,8 +269,8 @@ export default function InfrastructureMetricsPage() {
                 Aucun échantillon pour ces filtres
               </p>
               <p className="mt-1 text-sm text-slate-500">
-                Les mesures apparaîtront après une soumission via l’API opérateur.
-                L’ingestion agent n’est pas encore intégrée à cette démonstration.
+                Les mesures apparaîtront après une soumission via l’API opérateur ou un agent Linux enrôlé.
+                Le collecteur n’est pas démarré par Compose ; son installation systemd est documentée.
               </p>
             </div>
           )}
