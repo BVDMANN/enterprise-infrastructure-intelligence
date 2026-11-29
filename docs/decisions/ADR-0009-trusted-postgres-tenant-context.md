@@ -118,6 +118,39 @@ l'intégration du mécanisme à l'authentification réelle, aux transactions
 SQLAlchemy ou aux policies RLS métier en production. Aucun changement de
 production n'est revendiqué.
 
+## Savepoints et sous-transactions — sémantique vérifiée
+
+PostgreSQL libère les verrous acquis après un savepoint lorsque l'on revient à ce
+savepoint avec `ROLLBACK TO SAVEPOINT`. Les verrous acquis dans un bloc PL/pgSQL
+qui échoue sont également libérés. Les changements `SET LOCAL` effectués après le
+savepoint sont annulés avec ce sous-ensemble de la transaction. Voir la
+documentation PostgreSQL sur les verrous explicites et advisory locks :
+https://www.postgresql.org/docs/16/explicit-locking.html
+
+Le test du fixture couvre maintenant les deux issues :
+
+- **Savepoint libéré normalement (`RELEASE`) :** le marqueur, le lock d'identité
+  et les GUC établis dans le savepoint restent actifs dans la transaction
+  englobante ; un token B est refusé avec SQLSTATE `25000` et le contexte A
+  reste valide.
+- **Savepoint annulé (`ROLLBACK TO`) après établissement de A :** le marqueur,
+  le lock d'identité, les GUC `SET LOCAL` et les écritures effectuées dans ce
+  savepoint sont tous annulés. La même transaction englobante peut alors
+  établir B ; une vérification après commit confirme que l'écriture A annulée
+  est absente et que l'écriture B seule subsiste.
+
+Cette seconde séquence ne préserve aucun effet métier de A : elle suit la
+sémantique d'annulation PostgreSQL. Elle signifie toutefois que le prototype ne
+fournit pas une épingle d'identité irréversible pour toute la durée de la
+transaction englobante si le premier contexte est lui-même entièrement annulé
+dans un savepoint. Le contrat démontré est donc celui d'un contexte unique dans
+la portée transactionnelle qui survit, pas une interdiction absolue de changer
+d'identité après le rollback complet de cette portée. Si le produit exige cette
+invariant plus stricte au niveau de la transaction englobante, un mécanisme
+supplémentaire intégré au cycle de vie transactionnel SQLAlchemy devra être
+conçu et revu indépendamment. Ne pas remplacer simplement le lock transactionnel
+par un lock de session sans définir son déverrouillage et le reset du pool.
+
 ## Révocation pendant une transaction
 
 La session, le statut utilisateur, le membership et l'organisation sont vérifiés
