@@ -9,6 +9,7 @@ fixture to the job's disposable Compose volume cleanup.
 
 from __future__ import annotations
 
+import hashlib
 import http.cookiejar
 import io
 import json
@@ -43,12 +44,12 @@ engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
 with Session(engine) as db:
     organization = Organization(
         name="CI Agent E2E",
-        slug=os.environ["EII_E2E_SLUG"],
+        slug=__EII_E2E_SLUG__,
     )
     user = User(
-        email=os.environ["EII_E2E_EMAIL"],
+        email=__EII_E2E_EMAIL__,
         display_name="CI Agent E2E Owner",
-        password_hash=hash_password(os.environ["EII_E2E_PASSWORD"]),
+        password_hash=hash_password(__EII_E2E_PASSWORD__),
     )
     db.add_all([organization, user])
     db.flush()
@@ -66,7 +67,7 @@ with Session(engine) as db:
         organization_id=organization.id,
         name="CI Linux agent host",
         asset_type="server",
-        external_id=os.environ["EII_E2E_EXTERNAL_ID"],
+        external_id=__EII_E2E_EXTERNAL_ID__,
         status="unknown",
     )
     db.add(asset)
@@ -95,10 +96,10 @@ from app.models.infrastructure import InfrastructureAsset
 from app.models.infrastructure_metrics import InfrastructureMetric
 
 engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
-organization_id = UUID(os.environ["EII_E2E_ORG_ID"])
-asset_id = UUID(os.environ["EII_E2E_ASSET_ID"])
-credential_id = UUID(os.environ["EII_E2E_CREDENTIAL_ID"])
-token = os.environ["EII_E2E_TOKEN"]
+organization_id = UUID(__EII_E2E_ORG_ID__)
+asset_id = UUID(__EII_E2E_ASSET_ID__)
+credential_id = UUID(__EII_E2E_CREDENTIAL_ID__)
+expected_token_hash = __EII_E2E_TOKEN_HASH__
 
 with Session(engine) as db:
     metrics = db.scalars(
@@ -125,9 +126,8 @@ with Session(engine) as db:
         "audit_details": details,
         "credential_digest_matches": (
             credential is not None
-            and credential.token_hash == hashlib.sha256(token.encode("utf-8")).hexdigest()
+            and credential.token_hash == expected_token_hash
         ),
-        "token_absent_from_audit": token not in json.dumps(details, sort_keys=True),
     }))
 engine.dispose()
 """
@@ -147,10 +147,8 @@ class _StopAfterOneCycle:
         return True
 
 
-def _compose_python(script: str, extra_env: dict[str, str]) -> dict[str, object]:
+def _compose_python(script: str) -> dict[str, object]:
     command = ["docker", "compose", "exec", "-T", "-e", f"DATABASE_URL={ADMIN_DATABASE_URL}"]
-    for key, value in extra_env.items():
-        command.extend(["-e", f"{key}={value}"])
     command.extend(["api", "python", "-"])
     completed = subprocess.run(
         command,
@@ -158,6 +156,7 @@ def _compose_python(script: str, extra_env: dict[str, str]) -> dict[str, object]
         text=True,
         capture_output=True,
         check=False,
+        timeout=60,
     )
     if completed.returncode != 0:
         detail = completed.stderr[-3000:].strip()
@@ -241,15 +240,14 @@ def main() -> int:
     slug = f"ci-agent-e2e-{suffix}"
     external_id = f"ci-agent-host-{suffix}"
 
-    seeded = _compose_python(
-        SEED_SCRIPT,
-        {
-            "EII_E2E_EMAIL": email,
-            "EII_E2E_PASSWORD": password,
-            "EII_E2E_SLUG": slug,
-            "EII_E2E_EXTERNAL_ID": external_id,
-        },
+    seed_script = (
+        SEED_SCRIPT
+        .replace("__EII_E2E_EMAIL__", json.dumps(email))
+        .replace("__EII_E2E_PASSWORD__", json.dumps(password))
+        .replace("__EII_E2E_SLUG__", json.dumps(slug))
+        .replace("__EII_E2E_EXTERNAL_ID__", json.dumps(external_id))
     )
+    seeded = _compose_python(seed_script)
     organization_id = str(seeded["organization_id"])
     asset_id = str(seeded["asset_id"])
     asset_path = (
@@ -307,15 +305,15 @@ def main() -> int:
     if not asset.get("last_seen_at"):
         raise RuntimeError("Agent heartbeat did not update asset last_seen_at")
 
-    verified = _compose_python(
-        VERIFY_SCRIPT,
-        {
-            "EII_E2E_ORG_ID": organization_id,
-            "EII_E2E_ASSET_ID": asset_id,
-            "EII_E2E_CREDENTIAL_ID": credential_id,
-            "EII_E2E_TOKEN": token,
-        },
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    verify_script = (
+        VERIFY_SCRIPT
+        .replace("__EII_E2E_ORG_ID__", json.dumps(organization_id))
+        .replace("__EII_E2E_ASSET_ID__", json.dumps(asset_id))
+        .replace("__EII_E2E_CREDENTIAL_ID__", json.dumps(credential_id))
+        .replace("__EII_E2E_TOKEN_HASH__", json.dumps(token_hash))
     )
+    verified = _compose_python(verify_script)
     if verified.get("metric_count") != len(metrics):
         raise RuntimeError("API and PostgreSQL metric counts do not match")
     if verified.get("metric_sources") != ["agent_api"]:
@@ -331,7 +329,7 @@ def main() -> int:
         raise RuntimeError("Audit event has an unexpected ingestion source")
     if not verified.get("credential_digest_matches"):
         raise RuntimeError("Stored agent credential is not the expected SHA-256 digest")
-    if not verified.get("token_absent_from_audit"):
+    if token in json.dumps(verified.get("audit_details", []), sort_keys=True):
         raise RuntimeError("Audit event contains the bearer token")
 
     _api_request(
