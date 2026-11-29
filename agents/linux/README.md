@@ -87,13 +87,28 @@ sudo systemctl enable --now eii-agent.service
 sudo systemctl status eii-agent.service
 ```
 
+The unit runs as the dedicated `eii-agent` account, denies privilege
+escalation, uses a private device namespace and temporary directory, makes the
+system filesystem read-only, denies namespace creation and realtime
+scheduling, and sets `UMask=0077`. It has an empty capability bounding set
+and only the Unix/IPv4/IPv6 address families. These controls reduce the
+service's ambient authority; they do not replace OS patching or host-level
+access control.
+
 An invalid configuration exits with status `2`. The service unit uses
-`RestartPreventExitStatus=2` so systemd does not enter a restart loop while the
-URL, token or interval is invalid. Correct the root-owned environment file,
+`RestartPreventExitStatus=2` so systemd does not enter a restart loop while
+the URL, token or interval is invalid. Correct the root-owned environment file,
 then restart the service explicitly.
 
 Create `agent.env` locally with the actual control-plane URL and the
 one-time token before the `install` command. Do not commit that file.
+
+The Linux-agent CI job runs `systemd-analyze verify` against the unit with
+temporary placeholder configuration and installation paths. This is a
+static unit-file check only: CI does not start the service, install it on a
+target host, or prove compatibility with every Linux distribution. Confirm
+that the target distribution's systemd version supports the configured
+directives before enabling the unit.
 
 ## Delivery and operational limitations
 
