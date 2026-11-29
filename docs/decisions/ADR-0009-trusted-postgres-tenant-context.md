@@ -80,8 +80,12 @@ Le fixture utilise deux advisory locks distincts :
    variante à deux entiers (`objsubid = 2`) et reste la preuve d'autorisation
    vérifiée par `trusted_context_valid`.
 
-Au premier appel valide, le fixture acquiert le marqueur puis le lock d'identité
-et fixe les deux GUC transactionnels. Lors d'un appel suivant :
+Au premier appel valide, le fixture acquiert le marqueur avec
+`pg_try_advisory_xact_lock`, puis le lock d'identité et fixe les deux GUC
+transactionnels. Si un autre backend détient déjà le marqueur ciblant ce PID,
+l'établissement échoue immédiatement avec SQLSTATE `55P03` au lieu d'attendre
+indéfiniment. Le fixture vérifie ce scénario avec un second backend, puis la
+récupération après libération du lock. Lors d'un appel suivant :
 
 - le même token est idempotent uniquement si les deux GUC correspondent encore
   à l'identité résolue et si `trusted_context_valid` confirme le lock initial ;
@@ -95,10 +99,11 @@ seul contexte valide), la répétition idempotente de A, la tentative de passer
 à B après falsification manuelle des GUC, puis un rollback suivi d'une nouvelle
 transaction autorisant B.
 
-Le rôle runtime peut pré-acquérir le marqueur public pour faire échouer
-l'établissement du contexte dans sa propre transaction ; le comportement est
-fail-closed (refus), pas une possibilité de choisir un tenant. Ce point reste
-à inclure dans l'analyse de disponibilité/DoS avant toute adoption.
+Le rôle runtime peut pré-acquérir le marqueur public, dans sa propre transaction
+ou depuis un autre backend en ciblant le PID, pour faire échouer l'établissement.
+Le verrou non bloquant évite de suspendre la transaction appelante, mais ne
+supprime pas le risque de refus de service : le comportement reste fail-closed
+et doit être surveillé/limité avant toute adoption.
 
 **Limite inchangée :** cette preuve porte uniquement sur des tables, rôles,
 tokens et fonctions temporaires créés par le job CI. Elle ne démontre pas
