@@ -93,6 +93,32 @@ class ProcfsTests(unittest.TestCase):
                 {"eth0": (100, 200), "vmbr0": (300, 400)},
             )
 
+    def test_cpu_counters_reject_negative_values(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "stat").write_text(
+                "cpu 100 0 -1 200 10 0 0 0\\n", encoding="ascii"
+            )
+            with self.assertRaisesRegex(ValueError, "negative CPU counters"):
+                read_cpu_times(root)
+
+    def test_network_counters_reject_negative_receive_or_transmit_values(self) -> None:
+        for received, transmitted in ((-1, 200), (100, -1)):
+            with self.subTest(received=received, transmitted=transmitted):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    (root / "net").mkdir()
+                    (root / "net" / "dev").write_text(
+                        "Inter-| Receive | Transmit\\n"
+                        " face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\\n"
+                        f" eth0: {received} 0 0 0 0 0 0 0 {transmitted} 0 0 0 0 0 0 0\\n",
+                        encoding="ascii",
+                    )
+                    with self.assertRaisesRegex(
+                        ValueError, "negative interface counters"
+                    ):
+                        read_network_bytes(root)
+
     def test_collector_emits_bounded_tenant_neutral_samples(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
