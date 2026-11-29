@@ -1618,12 +1618,8 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
 
                 with engine.connect() as revoker:
                     with revoker.begin():
-                        revoker.exec_driver_sql(
-                            f'SET LOCAL ROLE "{owner_role}"'
-                        )
-                        revoker.exec_driver_sql(
-                            "SET LOCAL lock_timeout = '100ms'"
-                        )
+                        revoker.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
+                        revoker.exec_driver_sql("SET LOCAL lock_timeout = '100ms'")
                         for statement, parameters in authorization_updates:
                             with pytest.raises(DBAPIError) as denied_update:
                                 with revoker.begin_nested():
@@ -1654,12 +1650,8 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     assert revoked.rowcount == 1
 
                     with connection.begin():
-                        connection.exec_driver_sql(
-                            f'SET LOCAL ROLE "{runtime_role}"'
-                        )
-                        connection.exec_driver_sql(
-                            "SET LOCAL lock_timeout = '100ms'"
-                        )
+                        connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                        connection.exec_driver_sql("SET LOCAL lock_timeout = '100ms'")
                         with pytest.raises(DBAPIError) as denied_inflight:
                             with connection.begin_nested():
                                 connection.execute(
