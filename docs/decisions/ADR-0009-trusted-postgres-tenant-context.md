@@ -148,6 +148,19 @@ validé séparément avant toute intégration applicative. Cette preuve reste
 limitée au fixture CI et ne remplace pas une revue indépendante du cycle de vie
 des clés, du pool SQLAlchemy et des privilèges de rotation.
 
+
+Le contrat read-only est maintenant testé explicitement : dans une transaction
+PostgreSQL `READ ONLY`, l'appel à `set_tenant_context` échoue lorsque son
+`SELECT ... FOR SHARE` tente de verrouiller `context_keys`, avec SQLSTATE
+`25006`. Le test récupère la transaction via un savepoint, confirme que
+`current_organization_id()` reste NULL et que le rôle runtime ne voit aucune
+ligne tenant. Le prototype ne prend donc pas en charge l'établissement d'un
+contexte dans une transaction strictement read-only. Toute intégration doit
+choisir explicitement une transaction read-write pour l'établissement du
+contexte ou concevoir une stratégie alternative offrant une garantie de
+sérialisation équivalente ; supprimer le verrou sans preuve de remplacement
+n'est pas acceptable.
+
 ## Savepoints et sous-transactions — sémantique vérifiée
 
 PostgreSQL libère les verrous acquis après un savepoint lorsque l'on revient à ce

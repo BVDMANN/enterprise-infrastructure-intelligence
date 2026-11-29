@@ -1546,6 +1546,32 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         "ORDER BY payload"
                     )
                 ).all() == ["tenant-b"]
+
+            # Establishing a tenant context requires the FOR SHARE key pin.
+            # PostgreSQL rejects that row lock in a strictly read-only tx.
+            # The failure must be explicit and must not leave tenant GUCs set.
+            with connection.begin():
+                connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                with pytest.raises(DBAPIError) as denied_read_only_context:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_a},
+                        )
+                assert sqlstate(denied_read_only_context.value) == "25006"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    is None
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT count(*) FROM "{schema}".tenant_records')
+                    )
+                    == 0
+                )
     finally:
         try:
             with engine.begin() as cleanup:
