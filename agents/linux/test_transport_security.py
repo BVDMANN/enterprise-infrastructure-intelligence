@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collector import AgentClient, run_forever
 
 TOKEN = "eii_agent_transport-test-never-a-real-secret"
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 
 class AgentTransportSecurityTests(unittest.TestCase):
@@ -18,11 +19,18 @@ class AgentTransportSecurityTests(unittest.TestCase):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 server = self.server
+                if self.path == "/capture":
+                    server.redirect_target_hit = True
+                    self.send_response(200)
+                    self.send_header("Content-Length", "2")
+                    self.end_headers()
+                    self.wfile.write(b"{}")
+                    return
+
                 server.request_path = self.path
                 server.authorization = self.headers.get("Authorization")
-
-                if server.response_status == 302:
-                    self.send_response(302)
+                if server.response_status in REDIRECT_STATUSES:
+                    self.send_response(server.response_status)
                     self.send_header("Location", server.redirect_target)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
@@ -67,26 +75,34 @@ class AgentTransportSecurityTests(unittest.TestCase):
         server.server_close()
         thread.join(timeout=2)
 
-    def test_real_http_redirect_is_rejected_before_token_forwarding(self) -> None:
-        server, thread = self._start_server(302)
-        try:
-            client = AgentClient(
-                f"http://127.0.0.1:{server.server_port}",
-                TOKEN,
-                timeout=2,
-            )
+    def test_real_http_redirect_statuses_are_rejected_before_token_forwarding(
+        self,
+    ) -> None:
+        for status in REDIRECT_STATUSES:
+            with self.subTest(status=status):
+                server, thread = self._start_server(status)
+                try:
+                    client = AgentClient(
+                        f"http://127.0.0.1:{server.server_port}",
+                        TOKEN,
+                        timeout=2,
+                    )
 
-            with self.assertRaisesRegex(RuntimeError, "HTTP 302") as raised:
-                client.heartbeat()
+                    with self.assertRaisesRegex(
+                        RuntimeError, f"HTTP {status}"
+                    ) as raised:
+                        client.heartbeat()
 
-            self.assertEqual(
-                server.request_path, "/api/v1/agent/heartbeat"
-            )
-            self.assertEqual(server.authorization, f"Bearer {TOKEN}")
-            self.assertFalse(server.redirect_target_hit)
-            self.assertNotIn(TOKEN, str(raised.exception))
-        finally:
-            self._stop_server(server, thread)
+                    self.assertEqual(
+                        server.request_path, "/api/v1/agent/heartbeat"
+                    )
+                    self.assertEqual(
+                        server.authorization, f"Bearer {TOKEN}"
+                    )
+                    self.assertFalse(server.redirect_target_hit)
+                    self.assertNotIn(TOKEN, str(raised.exception))
+                finally:
+                    self._stop_server(server, thread)
 
     def test_http_error_body_is_not_exposed_to_agent_logs_or_callers(self) -> None:
         body = f"internal diagnostic containing {TOKEN}".encode("utf-8")
