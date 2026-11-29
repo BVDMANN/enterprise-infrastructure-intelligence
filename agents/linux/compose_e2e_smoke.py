@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Exercise the real Linux collector against the Compose API and PostgreSQL.
 
-This script is intended for the disposable CI Compose stack. It creates one
-isolated tenant fixture through the database admin connection, uses the public
-operator/agent HTTP paths for all application operations, and leaves the
-fixture to the job's disposable Compose volume cleanup.
+This script is intended for the disposable CI Compose stack. It bootstraps an
+isolated user through the database admin connection because no public
+self-registration route exists; it creates the organization, membership,
+asset and agent credential through the public operator API. The fixture is
+left to the job's disposable Compose volume cleanup.
 """
 
 from __future__ import annotations
@@ -35,54 +36,23 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models.identity import Membership, Organization, User
-from app.models.infrastructure import InfrastructureAsset
+from app.models.identity import User
 from app.services.passwords import hash_password
-from app.services.rbac import create_default_roles_for_organization
 
 engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
 with Session(engine) as db:
-    organization = Organization(
-        name="CI Agent E2E",
-        slug=__EII_E2E_SLUG__,
-    )
     user = User(
         email=__EII_E2E_EMAIL__,
         display_name="CI Agent E2E Owner",
         password_hash=hash_password(__EII_E2E_PASSWORD__),
     )
-    db.add_all([organization, user])
-    db.flush()
-
-    roles = create_default_roles_for_organization(db, organization.id)
-    owner_role = next(role for role in roles if role.name == "owner")
-    db.add(
-        Membership(
-            organization_id=organization.id,
-            user_id=user.id,
-            role_id=owner_role.id,
-        )
-    )
-    asset = InfrastructureAsset(
-        organization_id=organization.id,
-        name="CI Linux agent host",
-        asset_type="server",
-        external_id=__EII_E2E_EXTERNAL_ID__,
-        status="unknown",
-    )
-    db.add(asset)
+    db.add(user)
     db.commit()
-
-    print(json.dumps({
-        "organization_id": str(organization.id),
-        "user_id": str(user.id),
-        "asset_id": str(asset.id),
-    }))
+    print(json.dumps({"user_id": str(user.id)}))
 engine.dispose()
 """
 
 VERIFY_SCRIPT = r"""
-import hashlib
 import json
 import os
 from uuid import UUID
@@ -248,12 +218,8 @@ def main() -> int:
         .replace("__EII_E2E_EXTERNAL_ID__", json.dumps(external_id))
     )
     seeded = _compose_python(seed_script)
-    organization_id = str(seeded["organization_id"])
-    asset_id = str(seeded["asset_id"])
-    asset_path = (
-        f"/api/v1/organizations/{organization_id}/infrastructure/assets/{asset_id}"
-    )
-    credential_collection = f"{asset_path}/agents"
+    if not seeded.get("user_id"):
+        raise RuntimeError("Database fixture did not create the operator user")
 
     cookies = http.cookiejar.CookieJar()
     operator = build_opener(HTTPCookieProcessor(cookies))
@@ -266,6 +232,34 @@ def main() -> int:
     )
     csrf_token = str(login["csrf_token"])
     operator_headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf_token}
+
+    organization = _api_request(
+        operator,
+        "/api/v1/organizations",
+        method="POST",
+        payload={"name": "CI Agent E2E", "slug": slug},
+        headers=operator_headers,
+        expected_status=201,
+    )
+    organization_id = str(organization["id"])
+    asset_created = _api_request(
+        operator,
+        f"/api/v1/organizations/{organization_id}/infrastructure/assets",
+        method="POST",
+        payload={
+            "name": "CI Linux agent host",
+            "asset_type": "server",
+            "external_id": external_id,
+            "status": "unknown",
+        },
+        headers=operator_headers,
+        expected_status=201,
+    )
+    asset_id = str(asset_created["id"])
+    asset_path = (
+        f"/api/v1/organizations/{organization_id}/infrastructure/assets/{asset_id}"
+    )
+    credential_collection = f"{asset_path}/agents"
 
     created = _api_request(
         operator,
