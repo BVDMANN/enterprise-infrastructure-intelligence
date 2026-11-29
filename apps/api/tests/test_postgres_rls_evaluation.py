@@ -909,9 +909,7 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
 
                 with engine.connect() as lock_holder:
                     with lock_holder.begin():
-                        lock_holder.exec_driver_sql(
-                            f'SET LOCAL ROLE "{runtime_role}"'
-                        )
+                        lock_holder.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
                         lock_holder.execute(
                             text("SELECT pg_catalog.pg_advisory_lock(:key)"),
                             {"key": marker_key},
