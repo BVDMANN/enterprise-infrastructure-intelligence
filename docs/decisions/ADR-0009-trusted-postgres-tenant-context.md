@@ -72,44 +72,84 @@ les policies RLS métier ni le helper SQLAlchemy utilisé par l'API.
 
 Le fixture utilise deux advisory locks distincts :
 
-1. Un marqueur transactionnel bigint dans un namespace EII réservé, avec le PID
-   PostgreSQL comme partie basse. Dans `pg_locks`, ce marqueur est distingué par
-   `objsubid = 1`.
+1. Un marqueur transactionnel bigint dérivé par HMAC avec le secret privé du
+   fixture et le couple PID backend / identifiant de transaction. Il utilise
+   la variante bigint (objsubid = 1) ; son domaine est séparé de celui du lock
+   d'identité.
 2. Le lock d'identité HMAC existant, calculé à partir de l'organisation, de
    l'utilisateur, du PID et de l'identifiant de transaction. Il utilise la
-   variante à deux entiers (`objsubid = 2`) et reste la preuve d'autorisation
-   vérifiée par `trusted_context_valid`.
+   variante à deux entiers (objsubid = 2) et reste la preuve d'autorisation
+   vérifiée par trusted_context_valid.
 
-Au premier appel valide, le fixture acquiert le marqueur avec
-`pg_try_advisory_xact_lock`, puis le lock d'identité et fixe les deux GUC
-transactionnels. Si un autre backend détient déjà le marqueur ciblant ce PID,
-l'établissement échoue immédiatement avec SQLSTATE `55P03` au lieu d'attendre
-indéfiniment. Le fixture vérifie ce scénario avec un second backend, puis la
-récupération après libération du lock. Lors d'un appel suivant :
+Au premier appel valide, le fixture lit le secret privé, calcule le marqueur
+HMAC, puis tente de l'acquérir avec pg_try_advisory_xact_lock avant le lock
+d'identité et l'écriture des deux GUC transactionnels. Le rôle runtime ne peut
+pas lire la table du secret et ne peut donc pas prédire le marqueur à partir du
+PID seul. Si un backend détient déjà exactement le marqueur courant,
+l'établissement échoue immédiatement avec SQLSTATE 55P03, sans attendre.
+Le test dérive la clé dans le harness sous le rôle owner pour simuler cette
+contention avec un second backend runtime.
+
+Le marqueur inclut l'identifiant de transaction : une clé observée dans
+pg_locks pendant une transaction devient obsolète au commit/rollback. Le
+test conserve volontairement cette ancienne clé dans un autre backend pendant
+la transaction suivante et vérifie que le même backend peut alors établir le
+contexte B. Cela évite qu'une clé révélée pendant une transaction puisse
+empoisonner les transactions ultérieures d'une connexion poolée.
+
+Lors d'un appel suivant dans la même transaction :
 
 - le même token est idempotent uniquement si les deux GUC correspondent encore
-  à l'identité résolue et si `trusted_context_valid` confirme le lock initial ;
-- un token valide pour une autre identité est refusé avec SQLSTATE `25000` ;
+  à l'identité résolue et si trusted_context_valid confirme le lock initial ;
+- un token valide pour une autre identité est refusé avec SQLSTATE 25000 ;
 - des GUC effacés, modifiés ou falsifiés ne permettent pas de remplacer le
   premier contexte, même si le caller présente ensuite un autre token valide ;
 - le marqueur transactionnel est libéré automatiquement au commit ou rollback.
 
 Le fixture couvre maintenant les séquences A→B (B refusé), A→B→A (A reste le
 seul contexte valide), la répétition idempotente de A, la tentative de passer
-à B après falsification manuelle des GUC, puis un rollback suivi d'une nouvelle
-transaction autorisant B.
-
-Le rôle runtime peut pré-acquérir le marqueur public, dans sa propre transaction
-ou depuis un autre backend en ciblant le PID, pour faire échouer l'établissement.
-Le verrou non bloquant évite de suspendre la transaction appelante, mais ne
-supprime pas le risque de refus de service : le comportement reste fail-closed
-et doit être surveillé/limité avant toute adoption.
+à B après falsification manuelle des GUC, un rollback suivi d'une nouvelle
+transaction autorisant B, la contention non bloquante et la rotation de la clé
+entre deux transactions.
 
 **Limite inchangée :** cette preuve porte uniquement sur des tables, rôles,
 tokens et fonctions temporaires créés par le job CI. Elle ne démontre pas
 l'intégration du mécanisme à l'authentification réelle, aux transactions
 SQLAlchemy ou aux policies RLS métier en production. Aucun changement de
 production n'est revendiqué.
+
+## Savepoints et sous-transactions — sémantique vérifiée
+
+PostgreSQL libère les verrous acquis après un savepoint lorsque l'on revient à ce
+savepoint avec `ROLLBACK TO SAVEPOINT`. Les verrous acquis dans un bloc PL/pgSQL
+qui échoue sont également libérés. Les changements `SET LOCAL` effectués après le
+savepoint sont annulés avec ce sous-ensemble de la transaction. Voir la
+documentation PostgreSQL sur les verrous explicites et advisory locks :
+https://www.postgresql.org/docs/16/explicit-locking.html
+
+Le test du fixture couvre maintenant les deux issues :
+
+- **Savepoint libéré normalement (`RELEASE`) :** le marqueur, le lock d'identité
+  et les GUC établis dans le savepoint restent actifs dans la transaction
+  englobante ; un token B est refusé avec SQLSTATE `25000` et le contexte A
+  reste valide.
+- **Savepoint annulé (`ROLLBACK TO`) après établissement de A :** le marqueur,
+  le lock d'identité, les GUC `SET LOCAL` et les écritures effectuées dans ce
+  savepoint sont tous annulés. La même transaction englobante peut alors
+  établir B ; une vérification après commit confirme que l'écriture A annulée
+  est absente et que l'écriture B seule subsiste.
+
+Cette seconde séquence ne préserve aucun effet métier de A : elle suit la
+sémantique d'annulation PostgreSQL. Elle signifie toutefois que le prototype ne
+fournit pas une épingle d'identité irréversible pour toute la durée de la
+transaction englobante si le premier contexte est lui-même entièrement annulé
+dans un savepoint. Le contrat démontré est donc celui d'un contexte unique dans
+la portée transactionnelle qui survit, pas une interdiction absolue de changer
+d'identité après le rollback complet de cette portée. Si le produit exige cette
+invariant plus stricte au niveau de la transaction englobante, un mécanisme
+supplémentaire intégré au cycle de vie transactionnel SQLAlchemy devra être
+conçu et revu indépendamment. Ne pas remplacer simplement le lock transactionnel
+par un lock de session sans définir son déverrouillage et le reset du pool.
 
 ## Révocation pendant une transaction
 

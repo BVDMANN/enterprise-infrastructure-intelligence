@@ -240,6 +240,7 @@ def test_rls_is_fail_closed_tenant_scoped_and_transaction_local() -> None:
 def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> None:
     """A GUC alone cannot select a tenant without a DB-validated transaction lock."""
     import hashlib
+    import hmac
     from datetime import datetime, timedelta, timezone
 
     database_url = os.environ.get("DATABASE_URL")
@@ -558,6 +559,10 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                     v_mac bytea;
                     v_high bigint;
                     v_low bigint;
+                    v_marker_mac bytea;
+                    v_marker_high numeric;
+                    v_marker_low numeric;
+                    v_marker_key numeric;
                     v_context_marker_present boolean;
                     v_current_organization_id text;
                     v_current_user_id text;
@@ -589,9 +594,43 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                             USING ERRCODE = '28000';
                     END IF;
 
-                    -- The bigint advisory lock is a transaction marker keyed by
-                    -- backend PID. Identity locks below use the two-int variant,
-                    -- so the marker cannot collide with an identity lock.
+                    SELECT secret INTO v_secret
+                    FROM "{schema}".context_keys
+                    WHERE singleton = true;
+                    IF v_secret IS NULL THEN
+                        RAISE EXCEPTION 'trusted context key is unavailable'
+                            USING ERRCODE = '55000';
+                    END IF;
+
+                    -- Domain-separated HMAC marker: unlike a PID-only key, this
+                    -- cannot be pre-acquired by runtime before the function call.
+                    -- The transaction ID makes any observed key stale at commit.
+                    v_marker_mac := public.hmac(
+                        pg_catalog.convert_to(
+                            'tenant-context-marker:' ||
+                            pg_catalog.pg_backend_pid()::text || ':' ||
+                            pg_catalog.pg_current_xact_id()::text,
+                            'UTF8'
+                        ),
+                        v_secret,
+                        'sha256'
+                    );
+                    v_marker_high :=
+                        pg_catalog.get_byte(v_marker_mac, 0)::numeric * 16777216 +
+                        pg_catalog.get_byte(v_marker_mac, 1)::numeric * 65536 +
+                        pg_catalog.get_byte(v_marker_mac, 2)::numeric * 256 +
+                        pg_catalog.get_byte(v_marker_mac, 3)::numeric;
+                    v_marker_low :=
+                        pg_catalog.get_byte(v_marker_mac, 4)::numeric * 16777216 +
+                        pg_catalog.get_byte(v_marker_mac, 5)::numeric * 65536 +
+                        pg_catalog.get_byte(v_marker_mac, 6)::numeric * 256 +
+                        pg_catalog.get_byte(v_marker_mac, 7)::numeric;
+                    v_marker_key :=
+                        v_marker_high * 4294967296 + v_marker_low;
+                    IF v_marker_key >= 9223372036854775808 THEN
+                        v_marker_key := v_marker_key - 18446744073709551616;
+                    END IF;
+
                     SELECT EXISTS (
                         SELECT 1
                         FROM pg_catalog.pg_locks AS lock_row
@@ -599,9 +638,8 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                           AND lock_row.pid = pg_catalog.pg_backend_pid()
                           AND lock_row.granted
                           AND lock_row.objsubid = 1
-                          AND lock_row.classid::bigint = 4546889
-                          AND lock_row.objid::bigint =
-                              pg_catalog.pg_backend_pid()::bigint
+                          AND lock_row.classid::bigint = v_marker_high
+                          AND lock_row.objid::bigint = v_marker_low
                     )
                     INTO v_context_marker_present;
 
@@ -634,26 +672,14 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         RETURN;
                     END IF;
 
-                    -- A transaction may establish only one tenant context.
-                    -- Transaction-level locks are released on commit/rollback.
-                    -- Never wait on a predictable marker key held by another backend.
-                    -- A conflicting advisory lock is an availability failure, not a reason
-                    -- to block an API transaction indefinitely.
+                    -- A conflicting marker is an availability failure, not a
+                    -- reason to block an API transaction indefinitely.
                     IF NOT pg_catalog.pg_try_advisory_xact_lock(
-                        (4546889::bigint << 32) |
-                        pg_catalog.pg_backend_pid()::bigint
+                        v_marker_key::bigint
                     ) THEN
                         RAISE EXCEPTION
                             'tenant context marker is locked by another backend'
                             USING ERRCODE = '55P03';
-                    END IF;
-
-                    SELECT secret INTO v_secret
-                    FROM "{schema}".context_keys
-                    WHERE singleton = true;
-                    IF v_secret IS NULL THEN
-                        RAISE EXCEPTION 'trusted context key is unavailable'
-                            USING ERRCODE = '55000';
                     END IF;
 
                     v_mac := public.hmac(
@@ -898,17 +924,41 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         )
                 assert sqlstate(denied_internal_helper.value) == "42501"
 
-            # A second backend can target the predictable PID-scoped marker key.
-            # Context establishment must fail fast, not block on that session lock.
+            # The test harness derives the private marker as the function owner,
+            # then lets a runtime backend simulate contention on that exact key.
+            marker_key: int
             with connection.begin():
                 connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
                 backend_pid = connection.scalar(
                     text("SELECT pg_catalog.pg_backend_pid()")
                 )
-                marker_key = (4546889 << 32) | int(backend_pid)
+                transaction_id = connection.scalar(
+                    text("SELECT pg_catalog.pg_current_xact_id()::text")
+                )
 
                 with engine.connect() as lock_holder:
                     with lock_holder.begin():
+                        lock_holder.exec_driver_sql(f'SET LOCAL ROLE "{owner_role}"')
+                        secret = bytes(
+                            lock_holder.scalar(
+                                text(
+                                    f'SELECT secret FROM "{schema}".context_keys '
+                                    "WHERE singleton = true"
+                                )
+                            )
+                        )
+                        marker_key = int.from_bytes(
+                            hmac.new(
+                                secret,
+                                (
+                                    f"tenant-context-marker:{backend_pid}:"
+                                    f"{transaction_id}"
+                                ).encode("utf-8"),
+                                hashlib.sha256,
+                            ).digest()[:8],
+                            "big",
+                            signed=True,
+                        )
                         lock_holder.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
                         lock_holder.execute(
                             text("SELECT pg_catalog.pg_advisory_lock(:key)"),
@@ -933,8 +983,8 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                                 is True
                             )
 
-                # Once the competing session lock is released, the same
-                # transaction can establish its tenant context normally.
+                # Once the competing lock is released, the same transaction
+                # establishes its context normally.
                 connection.execute(
                     text(f'SELECT "{schema}".set_tenant_context(:token)'),
                     {"token": token_a},
@@ -944,6 +994,140 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                         text(f'SELECT "{schema}".current_organization_id()')
                     )
                 ) == str(organization_a)
+
+            # A key observed in pg_locks is stale after commit. Holding it in a
+            # later transaction must not block the same backend's new tenant.
+            with engine.connect() as stale_lock_holder:
+                with stale_lock_holder.begin():
+                    stale_lock_holder.exec_driver_sql(
+                        f'SET LOCAL ROLE "{runtime_role}"'
+                    )
+                    stale_lock_holder.execute(
+                        text("SELECT pg_catalog.pg_advisory_lock(:key)"),
+                        {"key": marker_key},
+                    )
+                    try:
+                        with connection.begin():
+                            connection.exec_driver_sql(
+                                f'SET LOCAL ROLE "{runtime_role}"'
+                            )
+                            connection.execute(
+                                text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                                {"token": token_b},
+                            )
+                            assert (
+                                connection.scalar(
+                                    text(f'SELECT "{schema}".current_organization_id()')
+                                )
+                                == organization_b
+                            )
+                    finally:
+                        assert (
+                            stale_lock_holder.scalar(
+                                text("SELECT pg_catalog.pg_advisory_unlock(:key)"),
+                                {"key": marker_key},
+                            )
+                            is True
+                        )
+
+            # Releasing a savepoint preserves a context established inside it.
+            # A later tenant switch must still be rejected by the outer transaction.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                with connection.begin_nested():
+                    connection.execute(
+                        text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                        {"token": token_a},
+                    )
+
+                with pytest.raises(DBAPIError) as denied_released_savepoint_switch:
+                    with connection.begin_nested():
+                        connection.execute(
+                            text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                            {"token": token_b},
+                        )
+                assert sqlstate(denied_released_savepoint_switch.value) == "25000"
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_a
+                )
+
+            # Rolling back the savepoint that first established A also rolls
+            # back its SET LOCAL values, transaction locks, and tenant writes.
+            # The outer transaction may then establish B; no A write survives.
+            with connection.begin():
+                connection.exec_driver_sql(f'SET LOCAL ROLE "{runtime_role}"')
+                savepoint = connection.begin_nested()
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_a},
+                )
+                connection.execute(
+                    text(
+                        f'INSERT INTO "{schema}".tenant_records '
+                        "(organization_id, payload) "
+                        "VALUES (:organization_id, 'savepoint-rollback-a')"
+                    ),
+                    {"organization_id": organization_a},
+                )
+                savepoint.rollback()
+
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    is None
+                )
+                connection.execute(
+                    text(f'SELECT "{schema}".set_tenant_context(:token)'),
+                    {"token": token_b},
+                )
+                assert (
+                    connection.scalar(
+                        text(f'SELECT "{schema}".current_organization_id()')
+                    )
+                    == organization_b
+                )
+                connection.execute(
+                    text(
+                        f'INSERT INTO "{schema}".tenant_records '
+                        "(organization_id, payload) "
+                        "VALUES (:organization_id, 'savepoint-rollback-b')"
+                    ),
+                    {"organization_id": organization_b},
+                )
+
+            # Verify with the database owner connection after the outer commit:
+            # the rolled-back A write is absent and the subsequent B write exists.
+            with engine.connect() as verification:
+                assert (
+                    verification.scalar(
+                        text(
+                            f'SELECT count(*) FROM "{schema}".tenant_records '
+                            "WHERE payload = 'savepoint-rollback-a'"
+                        )
+                    )
+                    == 0
+                )
+                assert (
+                    verification.scalar(
+                        text(
+                            f'SELECT count(*) FROM "{schema}".tenant_records '
+                            "WHERE payload = 'savepoint-rollback-b'"
+                        )
+                    )
+                    == 1
+                )
+                # Keep the shared fixture's later tenant-b baseline unchanged.
+                verification.execute(
+                    text(
+                        f'DELETE FROM "{schema}".tenant_records '
+                        "WHERE payload = 'savepoint-rollback-b'"
+                    )
+                )
+                verification.commit()
 
             # A validated session creates a lock scoped to this backend and
             # transaction. Changing either GUC cannot retarget that lock.
