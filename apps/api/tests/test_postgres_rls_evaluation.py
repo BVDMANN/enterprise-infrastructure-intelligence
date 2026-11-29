@@ -927,10 +927,13 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                                     )
                             assert sqlstate(denied_marker.value) == "55P03"
                         finally:
-                            assert lock_holder.scalar(
-                                text("SELECT pg_catalog.pg_advisory_unlock(:key)"),
-                                {"key": marker_key},
-                            ) is True
+                            assert (
+                                lock_holder.scalar(
+                                    text("SELECT pg_catalog.pg_advisory_unlock(:key)"),
+                                    {"key": marker_key},
+                                )
+                                is True
+                            )
 
                 # Once the competing session lock is released, the same
                 # transaction can establish its tenant context normally.
