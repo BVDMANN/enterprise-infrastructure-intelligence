@@ -394,6 +394,8 @@ jobs:
           code=$(docker inspect --format='{{.State.ExitCode}}' "$(docker compose ps -aq connector-sim)")
           echo "connector-sim exit code: $code"
           if [ "$code" != "0" ]; then docker compose logs connector-sim; exit 1; fi
+      - name: Run Linux agent against the Compose API
+        run: python3 agents/linux/compose_e2e_smoke.py
       - name: Show stack status
         if: always()
         run: docker compose ps -a
