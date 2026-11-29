@@ -1155,12 +1155,7 @@ def test_trusted_transaction_context_rejects_caller_settable_guc_forgery() -> No
                 text(f'SELECT "{schema}".set_tenant_context(:token)'),
                 {"token": token_a},
             )
-            assert (
-                connection.scalar(
-                    text(f'SELECT "{schema}".current_organization_id()')
-                )
-                == organization_a
-            )
+            assert connection.scalar(text(f'SELECT "{schema}".current_organization_id()')) == organization_a
             rollback_transaction.rollback()
 
             with connection.begin():
