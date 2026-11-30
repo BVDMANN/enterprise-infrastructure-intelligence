@@ -111,13 +111,9 @@ def test_bootstrap_rejects_a_different_postgresql_target(monkeypatch, migration_
         "user",
     ],
 )
-def test_bootstrap_rejects_libpq_connection_overrides(
-    monkeypatch, url_name, parameter
-):
+def test_bootstrap_rejects_libpq_connection_overrides(monkeypatch, url_name, parameter):
     runtime_url = "postgresql+psycopg://eii_runtime:placeholder@localhost:5432/eii"
-    migration_url = (
-        "postgresql+psycopg://eii_migrator:placeholder@localhost:5432/eii"
-    )
+    migration_url = "postgresql+psycopg://eii_migrator:placeholder@localhost:5432/eii"
     if url_name == "runtime":
         runtime_url = f"{runtime_url}?{parameter}=override"
     else:
@@ -130,9 +126,7 @@ def test_bootstrap_rejects_libpq_connection_overrides(
     )
     monkeypatch.setattr(bootstrap_admin, "create_engine", create_engine)
 
-    with pytest.raises(
-        SystemExit, match="must not contain libpq connection overrides"
-    ):
+    with pytest.raises(SystemExit, match="must not contain libpq connection overrides"):
         bootstrap_admin._create_bootstrap_session()
 
     create_engine.assert_not_called()
