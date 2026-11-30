@@ -237,34 +237,56 @@ jobs:
     name: PostgreSQL RLS evaluation (isolated prototype)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: eii_rls_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: eii_rls_poc_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d eii_rls_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
-      DATABASE_URL: postgresql+psycopg://postgres:eii_rls_poc_only@localhost:5432/eii_rls_test
       EII_POSTGRES_RLS_EVALUATION: "1"
     defaults:
       run:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Prepare isolated PostgreSQL credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$postgres_password"
+          printf 'DATABASE_URL=postgresql+psycopg://postgres:%s@localhost:5432/eii_rls_test\n' "$postgres_password" >> "$GITHUB_ENV"
+          printf 'PGPASSWORD=%s\n' "$postgres_password" >> "$GITHUB_ENV"
+      - name: Start isolated PostgreSQL on loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name eii-postgres-rls \
+            --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_DB=eii_rls_test \
+            --env POSTGRES_USER=postgres \
+            --env POSTGRES_PASSWORD="$PGPASSWORD" \
+            --health-cmd "pg_isready -U postgres -d eii_rls_test" \
+            --health-interval 5s \
+            --health-timeout 5s \
+            --health-retries 10 \
+            postgres:16-alpine
+          for attempt in $(seq 1 30); do
+            if docker exec eii-postgres-rls pg_isready -U postgres -d eii_rls_test; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs eii-postgres-rls
+          exit 1
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - name: Verify isolated PostgreSQL RLS policies and transaction cleanup
         run: python -m pytest tests/test_postgres_rls_evaluation.py -q
+      - name: Stop isolated PostgreSQL
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect eii-postgres-rls >/dev/null 2>&1; then
+            docker rm --force eii-postgres-rls
+          fi
 
   compose-validate:
     name: Compose config validation
