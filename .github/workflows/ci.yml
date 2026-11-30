@@ -148,7 +148,30 @@ jobs:
           docker compose exec -T api alembic current
           docker compose exec -T db psql -U eii -d eii -tAc "SELECT extname FROM pg_extension WHERE extname='citext';" | tr -d '[:space:]' | grep -qx citext
           docker compose exec -T api alembic downgrade base
+
+          # P1-A0 migration-state invariants: the revision is removed while the
+          # shared citext extension is intentionally retained.
+          version_rows=$(docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM alembic_version;" | tr -d '[:space:]')
+          echo "Alembic version rows after downgrade: $version_rows"
+          test "$version_rows" = "0"
+          docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM pg_extension WHERE extname='citext';" | tr -d '[:space:]' | grep -qx 1
+
+          # Fail closed if the migration graph has zero or multiple heads.
+          expected_heads=$(docker compose exec -T api alembic heads | awk 'NF {print $1}')
+          head_count=$(echo "$expected_heads" | awk 'NF {count++} END {print count+0}')
+          if [ "$head_count" != "1" ]; then
+            echo "Expected exactly one Alembic head, found: $expected_heads"
+            exit 1
+          fi
+
+          # A second upgrade must be idempotent.
           docker compose exec -T api alembic upgrade head
+          docker compose exec -T api alembic upgrade head
+          actual_revision=$(docker compose exec -T db psql -U eii -d eii -tAc "SELECT version_num FROM alembic_version;" | tr -d '[:space:]')
+          echo "Expected Alembic head: $expected_heads; actual revision: $actual_revision"
+          test "$actual_revision" = "$expected_heads"
+          version_rows=$(docker compose exec -T db psql -U eii -d eii -tAc "SELECT count(*) FROM alembic_version;" | tr -d '[:space:]')
+          test "$version_rows" = "1"
           docker compose exec -T api alembic current
       - name: Check simulation connector ran once
         run: |
