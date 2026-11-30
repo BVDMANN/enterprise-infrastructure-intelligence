@@ -28,7 +28,7 @@ from app.services.rbac import create_default_roles_for_organization
 
 
 def _normalized_database_host(host: str | None) -> str | None:
-    """Treat localhost and literal loopback addresses as the same local target."""
+    """Treat localhost and canonical loopback addresses as the same local target."""
     if host is None:
         return None
 
@@ -37,11 +37,12 @@ def _normalized_database_host(host: str | None) -> str | None:
         return "loopback"
 
     try:
-        if ip_address(normalized).is_loopback:
-            return "loopback"
+        address = ip_address(normalized)
     except ValueError:
-        pass
+        return normalized
 
+    if address in {ip_address("127.0.0.1"), ip_address("::1")}:
+        return "loopback"
     return normalized
 
 
