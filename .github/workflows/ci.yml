@@ -48,20 +48,6 @@ jobs:
     name: API PostgreSQL integration (membership concurrency)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: eii_test
-          POSTGRES_USER: eii
-          POSTGRES_PASSWORD: eii_test_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U eii -d eii_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     defaults:
       run:
         working-directory: apps/api
@@ -70,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bootstrap_password="eii_test_only"
+          bootstrap_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           runtime_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           migrator_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 
@@ -104,6 +90,29 @@ jobs:
         run: |
           sh -n ../../infrastructure/postgres/bootstrap-roles.sh
           sh -n ../../infrastructure/postgres/test-existing-schema-adoption.sh
+      - name: Start disposable PostgreSQL integration database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name eii-postgres-integration \
+            --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_DB=eii_test \
+            --env POSTGRES_USER=eii \
+            --env POSTGRES_PASSWORD="$PGPASSWORD" \
+            --health-cmd "pg_isready -U eii -d eii_test" \
+            --health-interval 2s --health-timeout 3s --health-retries 30 \
+            postgres:16-alpine
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' eii-postgres-integration)"
+            if [ "$status" = "healthy" ]; then
+              echo "PostgreSQL integration service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs eii-postgres-integration
+          echo "PostgreSQL integration service did not become healthy." >&2
+          exit 1
       - name: Provision least-privilege PostgreSQL roles
         run: |
           docker run --rm --network host \
@@ -149,20 +158,6 @@ jobs:
     name: API PostgreSQL bootstrap (first administrator)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: eii_bootstrap_test
-          POSTGRES_USER: eii
-          POSTGRES_PASSWORD: eii_bootstrap_test_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U eii -d eii_bootstrap_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     defaults:
       run:
         working-directory: apps/api
@@ -171,7 +166,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bootstrap_password="eii_bootstrap_test_only"
+          bootstrap_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           runtime_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           migrator_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 
@@ -201,6 +196,29 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Validate PostgreSQL role bootstrap shell syntax
         run: sh -n ../../infrastructure/postgres/bootstrap-roles.sh
+      - name: Start disposable PostgreSQL bootstrap database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name eii-postgres-bootstrap \
+            --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_DB=eii_bootstrap_test \
+            --env POSTGRES_USER=eii \
+            --env POSTGRES_PASSWORD="$PGPASSWORD" \
+            --health-cmd "pg_isready -U eii -d eii_bootstrap_test" \
+            --health-interval 2s --health-timeout 3s --health-retries 30 \
+            postgres:16-alpine
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' eii-postgres-bootstrap)"
+            if [ "$status" = "healthy" ]; then
+              echo "PostgreSQL bootstrap service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs eii-postgres-bootstrap
+          echo "PostgreSQL bootstrap service did not become healthy." >&2
+          exit 1
       - name: Provision least-privilege PostgreSQL roles
         run: |
           docker run --rm --network host \
