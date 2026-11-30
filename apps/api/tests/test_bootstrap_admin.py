@@ -28,7 +28,7 @@ def test_bootstrap_rejects_the_runtime_database_account(monkeypatch):
 
 def test_bootstrap_uses_the_distinct_migration_database_url(monkeypatch):
     runtime_url = "postgresql+psycopg://eii_runtime:placeholder@localhost:5432/eii"
-    migration_url = "postgresql+psycopg://eii_migrator:placeholder@localhost:5432/eii"
+    migration_url = "postgresql+psycopg://eii_migrator:placeholder@127.0.0.1:5432/eii"
     engine = SimpleNamespace(
         dialect=SimpleNamespace(name="postgresql"),
         dispose=Mock(),
@@ -66,6 +66,29 @@ def test_bootstrap_uses_the_distinct_migration_database_url(monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "migration_url",
+    [
+        "postgresql+psycopg://eii_migrator:placeholder@db:5432/eii",
+        "postgresql+psycopg://eii_migrator:placeholder@localhost:5433/eii",
+        "postgresql+psycopg://eii_migrator:placeholder@localhost:5432/other",
+    ],
+)
+def test_bootstrap_rejects_a_different_postgresql_target(monkeypatch, migration_url):
+    runtime_url = "postgresql+psycopg://eii_runtime:placeholder@localhost:5432/eii"
+    create_engine = Mock()
+    monkeypatch.setattr(bootstrap_admin.settings, "database_url", runtime_url)
+    monkeypatch.setattr(
+        bootstrap_admin.settings, "migration_database_url", migration_url
+    )
+    monkeypatch.setattr(bootstrap_admin, "create_engine", create_engine)
+
+    with pytest.raises(SystemExit, match="same PostgreSQL host, port, and database"):
+        bootstrap_admin._create_bootstrap_session()
+
+    create_engine.assert_not_called()
+
+
 def test_bootstrap_rejects_non_postgresql_migration_url(monkeypatch):
     migration_url = "sqlite+pysqlite:///:memory:"
     create_engine = Mock()
@@ -76,6 +99,24 @@ def test_bootstrap_rejects_non_postgresql_migration_url(monkeypatch):
     )
     monkeypatch.setattr(
         bootstrap_admin.settings, "migration_database_url", migration_url
+    )
+    monkeypatch.setattr(bootstrap_admin, "create_engine", create_engine)
+
+    with pytest.raises(SystemExit, match="PostgreSQL"):
+        bootstrap_admin._create_bootstrap_session()
+
+    create_engine.assert_not_called()
+
+
+def test_bootstrap_rejects_a_non_postgresql_runtime_url(monkeypatch):
+    create_engine = Mock()
+    monkeypatch.setattr(
+        bootstrap_admin.settings, "database_url", "sqlite+pysqlite:///:memory:"
+    )
+    monkeypatch.setattr(
+        bootstrap_admin.settings,
+        "migration_database_url",
+        "postgresql+psycopg://eii_migrator:placeholder@localhost:5432/eii",
     )
     monkeypatch.setattr(bootstrap_admin, "create_engine", create_engine)
 
