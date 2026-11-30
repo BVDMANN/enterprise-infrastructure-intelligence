@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.services.passwords import verify_password
 from scripts import bootstrap_admin
 
 pytestmark = pytest.mark.skipif(
@@ -70,10 +71,11 @@ def test_first_admin_bootstrap_uses_migrator_and_refuses_a_second_run(
     assert observed_urls[0] == settings.migration_database_url
     assert observed_connection_users == ["eii_migrator"]
 
-    output = capsys.readouterr().out
-    assert email in output
-    assert slug in output
-    assert password not in output
+    output = capsys.readouterr()
+    assert email in output.out
+    assert slug in output.out
+    assert password not in output.out
+    assert password not in output.err
 
     engine = original_create_engine(settings.migration_database_url)
     try:
@@ -92,6 +94,15 @@ def test_first_admin_bootstrap_uses_migrator_and_refuses_a_second_run(
                 )
                 == 1
             )
+            stored_hash = connection.scalar(
+                text("SELECT password_hash FROM users WHERE email = :email"),
+                {"email": email},
+            )
+            assert isinstance(stored_hash, str)
+            assert stored_hash.startswith("$argon2id$")
+            assert stored_hash != password
+            assert verify_password(password, stored_hash)
+
             owner_role = connection.scalar(
                 text(
                     """
