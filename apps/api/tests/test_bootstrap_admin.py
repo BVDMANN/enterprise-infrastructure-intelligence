@@ -68,10 +68,7 @@ def test_bootstrap_uses_the_distinct_migration_database_url(monkeypatch):
 
 def test_bootstrap_rejects_non_postgresql_migration_url(monkeypatch):
     migration_url = "sqlite+pysqlite:///:memory:"
-    engine = SimpleNamespace(
-        dialect=SimpleNamespace(name="sqlite"),
-        dispose=Mock(),
-    )
+    create_engine = Mock()
     monkeypatch.setattr(
         bootstrap_admin.settings,
         "database_url",
@@ -80,11 +77,9 @@ def test_bootstrap_rejects_non_postgresql_migration_url(monkeypatch):
     monkeypatch.setattr(
         bootstrap_admin.settings, "migration_database_url", migration_url
     )
-    monkeypatch.setattr(
-        bootstrap_admin, "create_engine", lambda *args, **kwargs: engine
-    )
+    monkeypatch.setattr(bootstrap_admin, "create_engine", create_engine)
 
     with pytest.raises(SystemExit, match="PostgreSQL"):
         bootstrap_admin._create_bootstrap_session()
 
-    engine.dispose.assert_called_once_with()
+    create_engine.assert_not_called()
