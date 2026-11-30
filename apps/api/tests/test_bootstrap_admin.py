@@ -72,6 +72,7 @@ def test_bootstrap_uses_the_distinct_migration_database_url(monkeypatch):
         "postgresql+psycopg://eii_migrator:placeholder@db:5432/eii",
         "postgresql+psycopg://eii_migrator:placeholder@localhost:5433/eii",
         "postgresql+psycopg://eii_migrator:placeholder@localhost:5432/other",
+        "postgresql+psycopg://eii_migrator:placeholder@127.0.0.2:5432/eii",
     ],
 )
 def test_bootstrap_rejects_a_different_postgresql_target(monkeypatch, migration_url):
