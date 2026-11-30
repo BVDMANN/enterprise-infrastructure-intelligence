@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import getpass
 
-from sqlalchemy import func, select, text
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import sessionmaker
 
-from app.db.session import SessionLocal
+from app.core.config import settings
 from app.models.identity import Membership, Organization, User
 from app.services.organizations import (
     OrganizationValidationError,
@@ -22,6 +24,32 @@ from app.services.organizations import (
 )
 from app.services.passwords import hash_password
 from app.services.rbac import create_default_roles_for_organization
+
+
+def _create_bootstrap_session():
+    """Create a one-off session with the dedicated, non-runtime migration URL."""
+    migration_url = settings.migration_database_url
+    if not migration_url:
+        raise SystemExit(
+            "MIGRATION_DATABASE_URL is required; refusing to bootstrap through "
+            "the least-privilege runtime DATABASE_URL."
+        )
+
+    runtime_username = make_url(settings.database_url).username
+    migration_username = make_url(migration_url).username
+    if not migration_username or migration_username == runtime_username:
+        raise SystemExit(
+            "MIGRATION_DATABASE_URL must use a distinct migrator account, not "
+            "the application runtime account."
+        )
+
+    engine = create_engine(migration_url, pool_pre_ping=True)
+    if engine.dialect.name != "postgresql":
+        engine.dispose()
+        raise SystemExit("Bootstrap is supported only against PostgreSQL.")
+
+    db = sessionmaker(autocommit=False, autoflush=False, bind=engine)()
+    return engine, db
 
 
 def main() -> None:
@@ -48,10 +76,8 @@ def main() -> None:
         raise SystemExit("Passwords do not match.")
     password_hash = hash_password(password)
 
-    db = SessionLocal()
+    engine, db = _create_bootstrap_session()
     try:
-        if db.bind is None or db.bind.dialect.name != "postgresql":
-            raise SystemExit("Bootstrap is supported only against PostgreSQL.")
         db.execute(text("LOCK TABLE users IN EXCLUSIVE MODE"))
         existing_users = db.scalar(select(func.count()).select_from(User))
         if existing_users:
@@ -87,6 +113,7 @@ def main() -> None:
         raise
     finally:
         db.close()
+        engine.dispose()
 
 
 if __name__ == "__main__":
