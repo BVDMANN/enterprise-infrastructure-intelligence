@@ -27,6 +27,24 @@ from app.services.passwords import hash_password
 from app.services.rbac import create_default_roles_for_organization
 
 
+_LIBPQ_CONNECTION_OVERRIDES = frozenset(
+    {
+        "database",
+        "dbname",
+        "host",
+        "hostaddr",
+        "load_balance_hosts",
+        "options",
+        "port",
+        "replication",
+        "service",
+        "servicefile",
+        "target_session_attrs",
+        "user",
+    }
+)
+
+
 def _normalized_database_host(host: str | None) -> str | None:
     """Treat localhost and canonical loopback addresses as the same local target."""
     if host is None:
@@ -46,6 +64,18 @@ def _normalized_database_host(host: str | None) -> str | None:
     return normalized
 
 
+def _reject_libpq_connection_overrides(url, variable_name: str) -> None:
+    """Reject query parameters that can replace libpq's target or login identity."""
+    overrides = sorted(
+        {key.lower() for key in url.query} & _LIBPQ_CONNECTION_OVERRIDES
+    )
+    if overrides:
+        names = ", ".join(overrides)
+        raise SystemExit(
+            f"{variable_name} must not contain libpq connection overrides: {names}."
+        )
+
+
 def _create_bootstrap_session():
     """Create a one-off session with the dedicated, non-runtime migration URL."""
     migration_url = settings.migration_database_url
@@ -62,6 +92,11 @@ def _create_bootstrap_session():
         or migration_url_object.get_backend_name() != "postgresql"
     ):
         raise SystemExit("Bootstrap is supported only against PostgreSQL.")
+
+    _reject_libpq_connection_overrides(runtime_url_object, "DATABASE_URL")
+    _reject_libpq_connection_overrides(
+        migration_url_object, "MIGRATION_DATABASE_URL"
+    )
 
     same_database_target = (
         _normalized_database_host(runtime_url_object.host)
