@@ -11,6 +11,7 @@ concurrent bootstrap attempts.
 from __future__ import annotations
 
 import getpass
+from ipaddress import ip_address
 
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import make_url
@@ -26,6 +27,24 @@ from app.services.passwords import hash_password
 from app.services.rbac import create_default_roles_for_organization
 
 
+def _normalized_database_host(host: str | None) -> str | None:
+    """Treat localhost and literal loopback addresses as the same local target."""
+    if host is None:
+        return None
+
+    normalized = host.rstrip(".").lower()
+    if normalized == "localhost":
+        return "loopback"
+
+    try:
+        if ip_address(normalized).is_loopback:
+            return "loopback"
+    except ValueError:
+        pass
+
+    return normalized
+
+
 def _create_bootstrap_session():
     """Create a one-off session with the dedicated, non-runtime migration URL."""
     migration_url = settings.migration_database_url
@@ -35,11 +54,28 @@ def _create_bootstrap_session():
             "the least-privilege runtime DATABASE_URL."
         )
 
+    runtime_url_object = make_url(settings.database_url)
     migration_url_object = make_url(migration_url)
-    if migration_url_object.get_backend_name() != "postgresql":
+    if (
+        runtime_url_object.get_backend_name() != "postgresql"
+        or migration_url_object.get_backend_name() != "postgresql"
+    ):
         raise SystemExit("Bootstrap is supported only against PostgreSQL.")
 
-    runtime_username = make_url(settings.database_url).username
+    same_database_target = (
+        _normalized_database_host(runtime_url_object.host)
+        == _normalized_database_host(migration_url_object.host)
+        and (runtime_url_object.port or 5432)
+        == (migration_url_object.port or 5432)
+        and runtime_url_object.database == migration_url_object.database
+    )
+    if not same_database_target:
+        raise SystemExit(
+            "MIGRATION_DATABASE_URL must target the same PostgreSQL host, port, "
+            "and database as DATABASE_URL."
+        )
+
+    runtime_username = runtime_url_object.username
     migration_username = migration_url_object.username
     if not migration_username or migration_username == runtime_username:
         raise SystemExit(
