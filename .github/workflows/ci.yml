@@ -48,41 +48,40 @@ jobs:
     name: API PostgreSQL integration (membership concurrency)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: eii_test
-          POSTGRES_USER: eii
-          POSTGRES_PASSWORD: eii_test_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U eii -d eii_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgresql+psycopg://eii_runtime:eii_runtime_test_only@localhost:5432/eii_test
-      MIGRATION_DATABASE_URL: postgresql+psycopg://eii_migrator:eii_migrator_test_only@localhost:5432/eii_test
-      PGHOST: localhost
-      PGPORT: "5432"
-      PGDATABASE: eii_test
-      PGUSER: eii
-      PGPASSWORD: eii_test_only
-      EII_RUNTIME_ROLE: eii_runtime
-      EII_RUNTIME_PASSWORD: eii_runtime_test_only
-      EII_MIGRATOR_ROLE: eii_migrator
-      EII_MIGRATOR_PASSWORD: eii_migrator_test_only
-      EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP: "false"
-      EII_POSTGRES_INTEGRATION: "1"
-      EII_POSTGRES_ROLE_SEPARATION: "1"
-      EII_POSTGRES_RLS_APPLICATION: "1"
     defaults:
       run:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Prepare per-run PostgreSQL integration credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          bootstrap_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          runtime_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          migrator_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+
+          echo "::add-mask::$bootstrap_password"
+          echo "::add-mask::$runtime_password"
+          echo "::add-mask::$migrator_password"
+
+          {
+            printf 'DATABASE_URL=postgresql+psycopg://eii_runtime:%s@localhost:5432/eii_test\n' "$runtime_password"
+            printf 'MIGRATION_DATABASE_URL=postgresql+psycopg://eii_migrator:%s@localhost:5432/eii_test\n' "$migrator_password"
+            printf 'PGHOST=localhost\n'
+            printf 'PGPORT=5432\n'
+            printf 'PGDATABASE=eii_test\n'
+            printf 'PGUSER=eii\n'
+            printf 'PGPASSWORD=%s\n' "$bootstrap_password"
+            printf 'EII_RUNTIME_ROLE=eii_runtime\n'
+            printf 'EII_RUNTIME_PASSWORD=%s\n' "$runtime_password"
+            printf 'EII_MIGRATOR_ROLE=eii_migrator\n'
+            printf 'EII_MIGRATOR_PASSWORD=%s\n' "$migrator_password"
+            printf 'EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP=false\n'
+            printf 'EII_POSTGRES_INTEGRATION=1\n'
+            printf 'EII_POSTGRES_ROLE_SEPARATION=1\n'
+            printf 'EII_POSTGRES_RLS_APPLICATION=1\n'
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
@@ -91,6 +90,29 @@ jobs:
         run: |
           sh -n ../../infrastructure/postgres/bootstrap-roles.sh
           sh -n ../../infrastructure/postgres/test-existing-schema-adoption.sh
+      - name: Start disposable PostgreSQL integration database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name eii-postgres-integration \
+            --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_DB=eii_test \
+            --env POSTGRES_USER=eii \
+            --env POSTGRES_PASSWORD="$PGPASSWORD" \
+            --health-cmd "pg_isready -U eii -d eii_test" \
+            --health-interval 2s --health-timeout 3s --health-retries 30 \
+            postgres:16-alpine
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' eii-postgres-integration)"
+            if [ "$status" = "healthy" ]; then
+              echo "PostgreSQL integration service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs eii-postgres-integration
+          echo "PostgreSQL integration service did not become healthy." >&2
+          exit 1
       - name: Provision least-privilege PostgreSQL roles
         run: |
           docker run --rm --network host \
@@ -136,45 +158,67 @@ jobs:
     name: API PostgreSQL bootstrap (first administrator)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: eii_bootstrap_test
-          POSTGRES_USER: eii
-          POSTGRES_PASSWORD: eii_bootstrap_test_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U eii -d eii_bootstrap_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgresql+psycopg://eii_runtime:eii_runtime_test_only@localhost:5432/eii_bootstrap_test
-      MIGRATION_DATABASE_URL: postgresql+psycopg://eii_migrator:eii_migrator_test_only@localhost:5432/eii_bootstrap_test
-      PGHOST: localhost
-      PGPORT: "5432"
-      PGDATABASE: eii_bootstrap_test
-      PGUSER: eii
-      PGPASSWORD: eii_bootstrap_test_only
-      EII_RUNTIME_ROLE: eii_runtime
-      EII_RUNTIME_PASSWORD: eii_runtime_test_only
-      EII_MIGRATOR_ROLE: eii_migrator
-      EII_MIGRATOR_PASSWORD: eii_migrator_test_only
-      EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP: "false"
-      EII_POSTGRES_BOOTSTRAP_INTEGRATION: "1"
     defaults:
       run:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Prepare per-run bootstrap credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          bootstrap_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          runtime_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          migrator_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+
+          echo "::add-mask::$bootstrap_password"
+          echo "::add-mask::$runtime_password"
+          echo "::add-mask::$migrator_password"
+
+          {
+            printf 'DATABASE_URL=postgresql+psycopg://eii_runtime:%s@localhost:5432/eii_bootstrap_test\n' "$runtime_password"
+            printf 'MIGRATION_DATABASE_URL=postgresql+psycopg://eii_migrator:%s@localhost:5432/eii_bootstrap_test\n' "$migrator_password"
+            printf 'PGHOST=localhost\n'
+            printf 'PGPORT=5432\n'
+            printf 'PGDATABASE=eii_bootstrap_test\n'
+            printf 'PGUSER=eii\n'
+            printf 'PGPASSWORD=%s\n' "$bootstrap_password"
+            printf 'EII_RUNTIME_ROLE=eii_runtime\n'
+            printf 'EII_RUNTIME_PASSWORD=%s\n' "$runtime_password"
+            printf 'EII_MIGRATOR_ROLE=eii_migrator\n'
+            printf 'EII_MIGRATOR_PASSWORD=%s\n' "$migrator_password"
+            printf 'EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP=false\n'
+            printf 'EII_POSTGRES_BOOTSTRAP_INTEGRATION=1\n'
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - name: Validate PostgreSQL role bootstrap shell syntax
         run: sh -n ../../infrastructure/postgres/bootstrap-roles.sh
+      - name: Start disposable PostgreSQL bootstrap database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name eii-postgres-bootstrap \
+            --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_DB=eii_bootstrap_test \
+            --env POSTGRES_USER=eii \
+            --env POSTGRES_PASSWORD="$PGPASSWORD" \
+            --health-cmd "pg_isready -U eii -d eii_bootstrap_test" \
+            --health-interval 2s --health-timeout 3s --health-retries 30 \
+            postgres:16-alpine
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' eii-postgres-bootstrap)"
+            if [ "$status" = "healthy" ]; then
+              echo "PostgreSQL bootstrap service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs eii-postgres-bootstrap
+          echo "PostgreSQL bootstrap service did not become healthy." >&2
+          exit 1
       - name: Provision least-privilege PostgreSQL roles
         run: |
           docker run --rm --network host \
