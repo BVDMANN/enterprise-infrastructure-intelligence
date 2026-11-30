@@ -1,4 +1,4 @@
-""""End-to-end bootstrap coverage against a disposable PostgreSQL database."""
+"""End-to-end bootstrap coverage against a disposable PostgreSQL database."""
 
 from __future__ import annotations
 
@@ -87,9 +87,7 @@ def test_first_admin_bootstrap_uses_migrator_and_refuses_a_second_run(
             )
             assert (
                 connection.scalar(
-                    text(
-                        "SELECT count(*) FROM organizations WHERE slug = :slug"
-                    ),
+                    text("SELECT count(*) FROM organizations WHERE slug = :slug"),
                     {"slug": slug},
                 )
                 == 1
