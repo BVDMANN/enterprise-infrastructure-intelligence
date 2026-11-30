@@ -12,6 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.session import Base, get_db
 from app.main import app
+import app.core.authorization as authorization
 import app.routers.auth as auth_router
 from app.models.audit import AuditEvent
 from app.models.identity import Membership, Organization, User
@@ -376,3 +377,45 @@ def test_delete_unknown_organization_is_404(client) -> None:
         f"/api/v1/organizations/{uuid4()}", headers=_headers(csrf)
     )
     assert response.status_code == 404
+
+
+def test_stale_authenticated_actor_cannot_create_organization_after_deactivation(
+    client,
+) -> None:
+    """A stale authenticated actor cannot provision a tenant after deactivation."""
+    test_client, engine = client
+    user_id = _seed_user(engine, email="stale-creator@example.com")
+
+    with Session(engine) as db:
+        actor = db.get(User, UUID(user_id))
+        assert actor is not None
+        db.expunge(actor)
+
+    with Session(engine) as db:
+        persisted_actor = db.get(User, UUID(user_id))
+        assert persisted_actor is not None
+        persisted_actor.is_active = False
+        db.commit()
+
+    # Model the race after authentication/CSRF validation but before the
+    # service performs its locked read of the persisted User row.
+    app.dependency_overrides[authorization.get_current_user] = lambda: actor
+    app.dependency_overrides[authorization.require_session_csrf] = lambda: None
+
+    response = test_client.post(
+        "/api/v1/organizations",
+        json={"name": "Inactive Creator Org", "slug": "inactive-creator"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Creator account is not active"
+
+    with Session(engine) as db:
+        organization = db.scalar(
+            select(Organization).where(Organization.slug == "inactive-creator")
+        )
+        creation_event = db.scalar(
+            select(AuditEvent).where(AuditEvent.event_type == "organization.created")
+        )
+        assert organization is None
+        assert creation_event is None
