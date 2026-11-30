@@ -52,6 +52,7 @@ jobs:
       run:
         working-directory: apps/api
     steps:
+      - uses: actions/checkout@v7.0.1
       - name: Prepare per-run PostgreSQL integration credentials
         shell: bash
         run: |
@@ -81,7 +82,6 @@ jobs:
             printf 'EII_POSTGRES_ROLE_SEPARATION=1\n'
             printf 'EII_POSTGRES_RLS_APPLICATION=1\n'
           } >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
@@ -162,6 +162,7 @@ jobs:
       run:
         working-directory: apps/api
     steps:
+      - uses: actions/checkout@v7.0.1
       - name: Prepare per-run bootstrap credentials
         shell: bash
         run: |
@@ -189,7 +190,6 @@ jobs:
             printf 'EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP=false\n'
             printf 'EII_POSTGRES_BOOTSTRAP_INTEGRATION=1\n'
           } >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
