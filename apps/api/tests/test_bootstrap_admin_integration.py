@@ -1,4 +1,4 @@
-"""End-to-end bootstrap coverage against a disposable PostgreSQL database."""
+""""End-to-end bootstrap coverage against a disposable PostgreSQL database."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import os
 import secrets
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 from app.core.config import settings
 from scripts import bootstrap_admin
