@@ -1,13 +1,11 @@
 # PROJECT_STATUS.md — Enterprise Infrastructure Intelligence
 
-> Dernière mise à jour : **26 novembre 2026** (runs #120, #126, #127 et #128 vérifiés).
-> Audit PHASE 0 : voir §10 — 81/81 fichiers vérifiés, CI verte (dernier run 4/4 jobs),
-> 4 corrections (Dockerfiles COPY + `.dockerignore` + `npm ci` + harmonisation Worker) dans la PR `audit/phase-0`.
-> Audit suite (instruction ChatGPT 25/11) : voir §11 — audit sécurité concret,
-> validations CI manquantes ajoutées (build images + smoke test compose),
-> corrections dans une PR distincte (non fusionnée).
+> Dernière mise à jour : **30 novembre 2026** (runs #342 et #345 vérifiés).
+> Les sections 1–18 ci-dessous sont l'historique des lots ; l'état consolidé courant est en §19.
+> Référence Phase 0 : `main` reste au SHA `076535cf948617208c4194c4f7262e5eced30b58`, sans fusion des PR de correction.
+> Démonstration Phase 1 : branche `integration/p1-demo-api-docs` / PR #91, non fusionnée ; runbook : `docs/demo/LOCAL_DEMO_RUNBOOK.md`.
 > Spécification de référence : **MASTER PROMPT V3**.
-> Statut global : **PHASE 0 EN REVUE — non clôturée ; Phase 1 P1-A0/A1/A2 livrés sur branches de PR, P1-A3 RBAC core en revue.**
+> Statut global : **Phase 0 non clôturée sur main ; une chaîne de démonstration Phase 1 est validée en CI sur branches de PR, sans homologation production.**
 
 ## 1. État initial (audit du repository existant)
 
@@ -452,3 +450,44 @@ fusionner dans `main`). Rapport complet :
 - Tests locaux : **API 125 passed, 7 skipped** (91 sur la base #51 + 34 nouveaux : 10 création org, 15 invitations, 7 statuts, 2 migrations) ; **Web `test:api` 36 pass** ; lint + typecheck + build OK. Ruff check/format OK. **CI GitHub non encore exécutée : aucune CI verte revendiquée.**
 - Non livré dans ce lot : rôles personnalisés, restauration d'organisation, endpoint `/register` autonome, `plan_id`/billing, e-mail transactionnel d'invitation (D5), RLS PostgreSQL.
 - **Statut :** code local sur `phase1/p1-a1-crud-complet`, commits locaux à publier par le parent (upload navigateur) + PR à ouvrir ; aucune fusion, aucun déploiement.
+
+## 19. État consolidé — 30 novembre 2026
+
+### Référentiel principal et Phase 0
+
+- `main` reste au SHA `076535cf948617208c4194c4f7262e5eced30b58`. Aucune PR n'a été fusionnée pendant ce pilotage.
+- Vérification directe de `main` : les ports PostgreSQL 5432, Redis 6379, API 8000 et Web 3000 ne sont pas liés explicitement à `127.0.0.1` ; les trois stages du Dockerfile Web utilisent Node 20.
+- Le workflow de `main` utilise encore `actions/checkout@v4`, `setup-node@v4`, `setup-python@v5` et Gitleaks v2 ; il ne contient pas de job pip/npm audit.
+- PR #2 (`ec7c797`) : description vérifiée comme correspondant au diff ; 8 fichiers, ouverte/non fusionnée.
+- PR #3 (`b916147`) et #4 (`25091e0`) : ports loopback et Node applicatif 22 présents, mais workflows encore en checkout/setup v4-v5 et Gitleaks v2 ; deux étapes `continue-on-error: true` subsistent sur chaque branche. Ces corrections ne sont pas intégrées à `main`.
+- PR #58, branche `phase0/p1-a0-venv-python-images`, HEAD `057dc6bb7346a5812c42a8ed2ee95681c7af8d48` : actions Node 24 (v7), Node applicatif 22, audits report-only sans `continue-on-error`, pip-audit CLEAN ; npm audit conserve **7 findings** (1 critique, 5 élevés, 1 modéré).
+- PR #42, branche `automation/npm-remediation-preview`, HEAD `048d44db14520f9c5c8c97e75b29f3533cd1c919` : actions Node 24 (v7), Node 22, npm audit CLEAN sur le HEAD contrôlé ; installation npm garde trois avertissements ERESOLVE pour les peer ranges ESLint 10 et Recharts 2.15.4 est déprécié. Ce n'est pas une remédiation intégrée à `main`.
+- **Décision :** Phase 0 reste ouverte tant que les ports, le runtime Node, les actions, les audits et les avertissements ne sont pas consolidés et revalidés sur une même chaîne.
+
+### Chaîne de démonstration Phase 1 — branches de PR, non fusionnées
+
+- PR #90, HEAD `f1ecd8b1e2ca6854a3de09c7fc339b2910390c96`, run #335 : 10/10 jobs ; Compose E2E du collecteur Linux vers API/PostgreSQL, 23 métriques persistées, heartbeat, audit et révocation → HTTP 401.
+- PR #91, HEAD `79cb18c6ba4cc3519e6f8bbcba4a235631cd0f44`, run #336 : 10/10 ; API 150 passed / 14 skipped, Web 48/48 ; matrice d'intégration frontend et limites documentées.
+- PR #92, run #337 : 10/10 ; le smoke E2E rejette les overrides tenant/asset forgés avec HTTP 422 et vérifie l'absence d'écriture.
+- PR #93, run #338 : 10/10 ; remplacement des références de statut HTTP 422 dépréciées. Une dépréciation Starlette demeure dans le chemin interne FastAPI telemetry.
+- PR #94, HEAD `8c89eaeadc53d6b99e10ef3729041b784eeea9b7`, run #341 : 10/10 ; fixture PostgreSQL isolé pour verrous de révocation, READ ONLY et fail-closed.
+- PR #95, HEAD `a1c71dfd28a7e63e7438ad0b7cba3654462048e1`, run #342 : 10/10 ; fixture REPEATABLE READ observe SQLSTATE `40001` après révocation concurrente, puis `28000` dans une nouvelle transaction.
+- **Limite P1-A8 :** #94/#95 sont des preuves dans un fixture PostgreSQL isolé ; elles ne sont pas intégrées au gestionnaire de transactions SQLAlchemy ni aux policies métier de production. Les GUC tenant du runtime restent une limite face à une injection SQL arbitraire ou un runtime compromis.
+- PR #96, branche `docs/demo-bootstrap-runbook`, HEAD `584eeeeb6d2911e374210687241686b812bbac86`, run #345 : **10/10 jobs** ; API 154 passed / 14 skipped, Web 48/48, PostgreSQL integration/RLS, 4 images Docker non-root, Compose smoke, agent Linux, Gitleaks et audits réussis. pip-audit CLEAN et npm audit CLEAN sur ce HEAD.
+- PR #96 corrige le bootstrap du premier administrateur pour utiliser une `MIGRATION_DATABASE_URL` distincte du compte runtime, ajoute quatre tests unitaires, un runbook local et clarifie README. Le Compose smoke prouve les migrations 0001→0012 puis downgrade/upgrade, les services healthy et le cycle agent E2E. **Le script interactif de bootstrap n'a pas encore été exécuté de bout en bout sur un poste humain** ; les quatre nouveaux tests sont unitaires.
+- Avertissements toujours visibles sur la chaîne démo : trois peer overrides ESLint 10, Recharts 2.15.4 déprécié et une dépréciation Starlette provenant de FastAPI telemetry. Ils ne sont pas masqués.
+
+### Fonctions réellement démontrables et limites
+
+- Les parcours API réels de la branche démo incluent session locale, organisations, memberships/rôles, invitations, inventaire, historique des métriques, credentials d'agents, collecteur Linux, dashboard et événements d'audit.
+- Le connecteur Compose reste explicitement simulé. Le collecteur Linux mesure l'hôte où il tourne ; il ne découvre pas Proxmox, VM, conteneurs ou clusters.
+- Pas de streaming temps réel, moteur d'alertes/incidents, OIDC/MFA, mTLS, spool hors ligne, idempotence batch ou retry automatique.
+- La couverture du journal d'audit métier reste partielle.
+- La preuve P1-A8 n'est pas une homologation de l'isolation production.
+
+### Coordination et prochain lot
+
+- Au contrôle, **95 PR ouvertes et 97 branches** étaient recensées ; l'issue de coordination #1 reste ouverte.
+- Les recherches GitHub par auteur de PR, auteur de commits et commentateur `ruby` n'ont retourné aucun résultat vérifiable. Aucune contribution n'est attribuée à Ruby sans login/commit/commentaire identifiable.
+- Aucun merge, déploiement, ajout de secret réel, changement de permission sensible ou suppression n'a été effectué.
+- Prochain lot : revue indépendante du compte migrator et du bootstrap #96 ; revue PostgreSQL/SQLAlchemy indépendante de #94/#95 ; remédiation reproductible des avertissements ESLint/Recharts ; consolidation Phase 0 sur une seule branche révisable avant toute décision humaine d'intégration.
