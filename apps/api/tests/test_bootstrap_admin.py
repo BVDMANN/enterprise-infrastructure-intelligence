@@ -80,7 +80,9 @@ def test_bootstrap_rejects_non_postgresql_migration_url(monkeypatch):
     monkeypatch.setattr(
         bootstrap_admin.settings, "migration_database_url", migration_url
     )
-    monkeypatch.setattr(bootstrap_admin, "create_engine", lambda *args, **kwargs: engine)
+    monkeypatch.setattr(
+        bootstrap_admin, "create_engine", lambda *args, **kwargs: engine
+    )
 
     with pytest.raises(SystemExit, match="PostgreSQL"):
         bootstrap_admin._create_bootstrap_session()
