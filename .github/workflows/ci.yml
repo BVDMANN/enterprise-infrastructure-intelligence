@@ -132,6 +132,63 @@ jobs:
       - name: Verify agent metric ingestion tenant RLS
         run: python -m pytest tests/test_postgres_rls_agent_ingestion.py -q
 
+  api-postgres-bootstrap:
+    name: API PostgreSQL bootstrap (first administrator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: eii_bootstrap_test
+          POSTGRES_USER: eii
+          POSTGRES_PASSWORD: eii_bootstrap_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U eii -d eii_bootstrap_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://eii_runtime:eii_runtime_test_only@localhost:5432/eii_bootstrap_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://eii_migrator:eii_migrator_test_only@localhost:5432/eii_bootstrap_test
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: eii_bootstrap_test
+      PGUSER: eii
+      PGPASSWORD: eii_bootstrap_test_only
+      EII_RUNTIME_ROLE: eii_runtime
+      EII_RUNTIME_PASSWORD: eii_runtime_test_only
+      EII_MIGRATOR_ROLE: eii_migrator
+      EII_MIGRATOR_PASSWORD: eii_migrator_test_only
+      EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP: "false"
+      EII_POSTGRES_BOOTSTRAP_INTEGRATION: "1"
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Validate PostgreSQL role bootstrap shell syntax
+        run: sh -n ../../infrastructure/postgres/bootstrap-roles.sh
+      - name: Provision least-privilege PostgreSQL roles
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE/infrastructure/postgres:/scripts:ro" \
+            --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env PGPASSWORD \
+            --env EII_RUNTIME_ROLE --env EII_RUNTIME_PASSWORD \
+            --env EII_MIGRATOR_ROLE --env EII_MIGRATOR_PASSWORD \
+            --env EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP \
+            postgres:16-alpine /bin/sh /scripts/bootstrap-roles.sh
+      - name: Apply migrations with the dedicated migrator role
+        run: alembic upgrade head
+      - name: Exercise first-admin creation and second-bootstrap refusal
+        run: python -m pytest tests/test_bootstrap_admin_integration.py -q
+
   api-postgres-rls-evaluation:
     name: PostgreSQL RLS evaluation (isolated prototype)
     runs-on: ubuntu-latest
