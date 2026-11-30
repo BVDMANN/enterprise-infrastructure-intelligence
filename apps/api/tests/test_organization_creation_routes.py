@@ -379,13 +379,12 @@ def test_delete_unknown_organization_is_404(client) -> None:
     assert response.status_code == 404
 
 
-def test_stale_session_cannot_create_organization_after_account_deactivation(
+def test_stale_authenticated_actor_cannot_create_organization_after_deactivation(
     client,
 ) -> None:
-    """A session actor loaded before deactivation cannot provision a tenant."""
+    """A stale authenticated actor cannot provision a tenant after deactivation."""
     test_client, engine = client
     user_id = _seed_user(engine, email="stale-creator@example.com")
-    csrf = _login(test_client, "stale-creator@example.com")
 
     with Session(engine) as db:
         actor = db.get(User, UUID(user_id))
@@ -398,11 +397,13 @@ def test_stale_session_cannot_create_organization_after_account_deactivation(
         persisted_actor.is_active = False
         db.commit()
 
+    # Model the race after authentication/CSRF validation but before the
+    # service performs its locked read of the persisted User row.
     app.dependency_overrides[authorization.get_current_user] = lambda: actor
+    app.dependency_overrides[authorization.require_session_csrf] = lambda: None
 
     response = test_client.post(
         "/api/v1/organizations",
-        headers=_headers(csrf),
         json={"name": "Inactive Creator Org", "slug": "inactive-creator"},
     )
 
