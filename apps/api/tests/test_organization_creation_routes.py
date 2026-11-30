@@ -414,9 +414,7 @@ def test_stale_session_cannot_create_organization_after_account_deactivation(
             select(Organization).where(Organization.slug == "inactive-creator")
         )
         creation_event = db.scalar(
-            select(AuditEvent).where(
-                AuditEvent.event_type == "organization.created"
-            )
+            select(AuditEvent).where(AuditEvent.event_type == "organization.created")
         )
         assert organization is None
         assert creation_event is None
