@@ -555,3 +555,54 @@ def test_revoke_unknown_invitation_is_404(client) -> None:
         headers=_headers(csrf),
     )
     assert response.status_code == 404
+
+def test_accept_invitation_rejects_blank_display_name_with_422_without_creating_user(
+    client,
+) -> None:
+    test_client, engine = client
+    organization_id, _ = _seed_membership(
+        engine, slug="org-a", email="owner@example.com", role_name="owner"
+    )
+    csrf = _login(test_client, "owner@example.com")
+    body = _invite(
+        test_client,
+        csrf,
+        organization_id,
+        email="new@example.com",
+        role_id=_role_id(engine, organization_id, "member"),
+    )
+
+    # The invitation token authorizes this anonymous request; remove the
+    # owner's session so the route exercises password-mode validation.
+    test_client.cookies.clear()
+    response = test_client.post(
+        f"/api/v1/invitations/{body['token']}/accept",
+        json={"display_name": "   ", "password": PASSWORD},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Display name is required to create an account"
+
+    # Validation must roll back without creating a partial user, membership,
+    # or consuming the invitation.
+    with Session(engine) as db:
+        assert db.scalar(select(User).where(User.email == "new@example.com")) is None
+        assert (
+            db.scalar(
+                select(Membership.id).where(
+                    Membership.organization_id == UUID(organization_id),
+                    Membership.user_id
+                    == select(User.id).where(User.email == "new@example.com").scalar_subquery(),
+                )
+            )
+            is None
+        )
+        invitation = db.scalar(
+            select(Invitation).where(
+                Invitation.organization_id == UUID(organization_id),
+                Invitation.email == "new@example.com",
+            )
+        )
+        assert invitation is not None
+        assert invitation.accepted_at is None
+
