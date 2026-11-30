@@ -35,33 +35,6 @@ jobs:
       run:
         working-directory: apps/api
     steps:
-      - name: Prepare per-run bootstrap credentials
-        shell: bash
-        run: |
-          set -euo pipefail
-          bootstrap_password="eii_bootstrap_test_only"
-          runtime_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-          migrator_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-
-          echo "::add-mask::$bootstrap_password"
-          echo "::add-mask::$runtime_password"
-          echo "::add-mask::$migrator_password"
-
-          {
-            printf 'DATABASE_URL=postgresql+psycopg://eii_runtime:%s@localhost:5432/eii_bootstrap_test\n' "$runtime_password"
-            printf 'MIGRATION_DATABASE_URL=postgresql+psycopg://eii_migrator:%s@localhost:5432/eii_bootstrap_test\n' "$migrator_password"
-            printf 'PGHOST=localhost\n'
-            printf 'PGPORT=5432\n'
-            printf 'PGDATABASE=eii_bootstrap_test\n'
-            printf 'PGUSER=eii\n'
-            printf 'PGPASSWORD=%s\n' "$bootstrap_password"
-            printf 'EII_RUNTIME_ROLE=eii_runtime\n'
-            printf 'EII_RUNTIME_PASSWORD=%s\n' "$runtime_password"
-            printf 'EII_MIGRATOR_ROLE=eii_migrator\n'
-            printf 'EII_MIGRATOR_PASSWORD=%s\n' "$migrator_password"
-            printf 'EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP=false\n'
-            printf 'EII_POSTGRES_BOOTSTRAP_INTEGRATION=1\n'
-          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
@@ -89,7 +62,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    defaults:
     defaults:
       run:
         working-directory: apps/api
@@ -192,10 +164,36 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     defaults:
-    defaults:
       run:
         working-directory: apps/api
     steps:
+      - name: Prepare per-run bootstrap credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          bootstrap_password="eii_bootstrap_test_only"
+          runtime_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          migrator_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+
+          echo "::add-mask::$bootstrap_password"
+          echo "::add-mask::$runtime_password"
+          echo "::add-mask::$migrator_password"
+
+          {
+            printf 'DATABASE_URL=postgresql+psycopg://eii_runtime:%s@localhost:5432/eii_bootstrap_test\n' "$runtime_password"
+            printf 'MIGRATION_DATABASE_URL=postgresql+psycopg://eii_migrator:%s@localhost:5432/eii_bootstrap_test\n' "$migrator_password"
+            printf 'PGHOST=localhost\n'
+            printf 'PGPORT=5432\n'
+            printf 'PGDATABASE=eii_bootstrap_test\n'
+            printf 'PGUSER=eii\n'
+            printf 'PGPASSWORD=%s\n' "$bootstrap_password"
+            printf 'EII_RUNTIME_ROLE=eii_runtime\n'
+            printf 'EII_RUNTIME_PASSWORD=%s\n' "$runtime_password"
+            printf 'EII_MIGRATOR_ROLE=eii_migrator\n'
+            printf 'EII_MIGRATOR_PASSWORD=%s\n' "$migrator_password"
+            printf 'EII_ADOPT_EXISTING_SCHEMA_OWNERSHIP=false\n'
+            printf 'EII_POSTGRES_BOOTSTRAP_INTEGRATION=1\n'
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
