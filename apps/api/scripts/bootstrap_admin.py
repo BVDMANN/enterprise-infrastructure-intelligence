@@ -35,8 +35,12 @@ def _create_bootstrap_session():
             "the least-privilege runtime DATABASE_URL."
         )
 
+    migration_url_object = make_url(migration_url)
+    if migration_url_object.get_backend_name() != "postgresql":
+        raise SystemExit("Bootstrap is supported only against PostgreSQL.")
+
     runtime_username = make_url(settings.database_url).username
-    migration_username = make_url(migration_url).username
+    migration_username = migration_url_object.username
     if not migration_username or migration_username == runtime_username:
         raise SystemExit(
             "MIGRATION_DATABASE_URL must use a distinct migrator account, not "
