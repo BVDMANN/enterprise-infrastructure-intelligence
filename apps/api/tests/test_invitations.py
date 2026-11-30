@@ -605,4 +605,3 @@ def test_accept_invitation_rejects_blank_display_name_with_422_without_creating_
         )
         assert invitation is not None
         assert invitation.accepted_at is None
-
