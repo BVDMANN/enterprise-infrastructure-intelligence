@@ -310,7 +310,7 @@ def create_organization(
     except OrganizationValidationError as exc:
         db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     except IntegrityError:
         # Concurrent creation with the same slug: the database unique
@@ -343,7 +343,7 @@ def update_organization(
         new_name = validate_organization_name(payload.name)
     except OrganizationValidationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     if new_name != organization.name:
         previous_name = organization.name
@@ -951,7 +951,7 @@ def create_organization_invitation(
     except InvitationValidationError as exc:
         db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     base = _invitation_response(invitation, role_name=role_name)
     return InvitationCreateResponse(
