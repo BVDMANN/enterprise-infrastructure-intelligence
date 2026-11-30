@@ -556,6 +556,7 @@ def test_revoke_unknown_invitation_is_404(client) -> None:
     )
     assert response.status_code == 404
 
+
 def test_accept_invitation_rejects_blank_display_name_with_422_without_creating_user(
     client,
 ) -> None:
