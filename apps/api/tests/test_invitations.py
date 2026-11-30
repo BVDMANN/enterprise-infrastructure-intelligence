@@ -581,19 +581,19 @@ def test_accept_invitation_rejects_blank_display_name_with_422_without_creating_
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"] == "Display name is required to create an account"
+    assert response.json()["detail"] == (
+        "Display name is required to create an account"
+    )
 
-    # Validation must roll back without creating a partial user, membership,
-    # or consuming the invitation.
+    # Validation must roll back without creating a partial user or membership,
+    # and must leave the invitation pending.
     with Session(engine) as db:
         assert db.scalar(select(User).where(User.email == "new@example.com")) is None
         assert (
             db.scalar(
-                select(Membership.id).where(
-                    Membership.organization_id == UUID(organization_id),
-                    Membership.user_id
-                    == select(User.id).where(User.email == "new@example.com").scalar_subquery(),
-                )
+                select(Membership.id)
+                .join(User, User.id == Membership.user_id)
+                .where(User.email == "new@example.com")
             )
             is None
         )
