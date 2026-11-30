@@ -3,8 +3,10 @@ name: CI
 on:
   push:
     branches: [main, develop]
+  # Toutes les PR, quelle que soit la branche cible : la restriction à
+  # main/develop faisait que la PR #3 (cible audit/phase-0) n'avait AUCUN
+  # check — les validations ajoutées ne s'exécutaient pas (constaté le 25/11).
   pull_request:
-    branches: [main, develop]
 
 jobs:
   web:
@@ -14,10 +16,10 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
@@ -32,11 +34,11 @@ jobs:
       run:
         working-directory: apps/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-dev.txt
       - run: ruff check app tests
       - run: ruff format --check app tests
       - run: python -m pytest tests -q
@@ -45,17 +47,229 @@ jobs:
     name: Compose config validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Validate docker-compose.yml
         run: docker compose config --quiet
+      - name: Assert published ports bind only to localhost
+        run: |
+          docker compose config --format json > /tmp/eii-compose.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path("/tmp/eii-compose.json").read_text())
+          expected = {"db": "5432", "redis": "6379", "api": "8000", "web": "3000"}
+          for service, port in expected.items():
+              bindings = config["services"][service].get("ports", [])
+              matching = [
+                  item for item in bindings
+                  if str(item.get("target")) == port
+                  and str(item.get("published")) == port
+              ]
+              if len(matching) != 1 or matching[0].get("host_ip") != "127.0.0.1":
+                  raise SystemExit(
+                      f"{service}: expected exactly one {port}:{port} binding on 127.0.0.1; got {bindings}"
+                  )
+          print("All published development ports are bound to 127.0.0.1.")
+          PY
 
   gitleaks:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker-build:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build api image
+        run: docker build -f infrastructure/docker/api.Dockerfile -t eii-api:test .
+      - name: Build web image
+        run: docker build -f infrastructure/docker/web.Dockerfile -t eii-web:test .
+      - name: Build worker image
+        run: docker build -f infrastructure/docker/worker.Dockerfile -t eii-worker:test .
+      - name: Build connector image
+        run: docker build -f infrastructure/docker/connector.Dockerfile -t eii-connector:test .
+      - name: Verify images run as non-root
+        run: |
+          for img in eii-api:test eii-web:test eii-worker:test eii-connector:test; do
+            user=$(docker run --rm --entrypoint="" "$img" id -u)
+            echo "$img runs as uid $user"
+            if [ "$user" = "0" ]; then echo "FAIL: $img runs as root"; exit 1; fi
+          done
+
+  compose-smoke:
+    name: Compose smoke test (up + healthchecks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Start the stack
+        run: docker compose up -d --build
+      - name: Wait for healthy services
+        run: |
+          for svc in api web worker; do
+            echo "Waiting for $svc to become healthy..."
+            cid=""
+            for i in $(seq 1 30); do
+              cid=$(docker compose ps -q "$svc")
+              if [ -z "$cid" ]; then
+                echo "$svc: no running container (not started or already exited)"
+                status="missing"
+              else
+                status=$(docker inspect --format='{{.State.Health.Status}}' "$cid" 2>/dev/null || echo "unknown")
+              fi
+              if [ "$status" = "healthy" ]; then echo "$svc is healthy"; break; fi
+              sleep 5
+            done
+            if [ "$status" != "healthy" ]; then
+              echo "=== $svc did not become healthy (status: $status) ==="
+              docker compose ps -a
+              echo "=== logs $svc (last 100 lines) ==="
+              docker compose logs --tail=100 "$svc" || true
+              exit 1
+            fi
+          done
+      - name: Check API and web endpoints
+        run: |
+          curl -f http://localhost:8000/health
+          curl -fs -o /dev/null http://localhost:3000/
+          docker compose exec -T worker celery -A app.celery_app.celery_app inspect ping --timeout 5
+      - name: Verify database migration upgrade and downgrade
+        run: |
+          docker compose exec -T api alembic upgrade head
+          docker compose exec -T api alembic current
+          docker compose exec -T db psql -U eii -d eii -tAc "SELECT extname FROM pg_extension WHERE extname='citext';" | tr -d '[:space:]' | grep -qx citext
+          docker compose exec -T api alembic downgrade base
+          docker compose exec -T api alembic upgrade head
+          docker compose exec -T api alembic current
+      - name: Check simulation connector ran once
+        run: |
+          code=$(docker inspect --format='{{.State.ExitCode}}' "$(docker compose ps -aq connector-sim)")
+          echo "connector-sim exit code: $code"
+          if [ "$code" != "0" ]; then docker compose logs connector-sim; exit 1; fi
+      - name: Show stack status
+        if: always()
+        run: docker compose ps -a
+      - name: Dump stack logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  security-audit:
+    name: Dependency audit (report only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Audit Python dependencies (report-only)
+        shell: bash
+        run: |
+          set +e
+          python -m pip install pip-audit
+          install_status=$?
+          if [ "$install_status" -ne 0 ]; then
+            {
+              echo "### Python dependency audit — ERROR"
+              echo "pip-audit installation failed (exit code $install_status). This is a tooling error, not a clean audit."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$install_status"
+          fi
+
+          pip-audit -r apps/api/requirements.txt -r apps/api/requirements-dev.txt -r services/worker/requirements.txt -r services/connector/requirements.txt > /tmp/pip-audit.txt 2>&1
+          audit_status=$?
+          cat /tmp/pip-audit.txt
+          if [ "$audit_status" -eq 0 ]; then
+            {
+              echo "### Python dependency audit — CLEAN"
+              echo "pip-audit completed with exit code 0; no known vulnerabilities were reported."
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$audit_status" -eq 1 ]; then
+            {
+              echo "### Python dependency audit — FINDINGS (report-only)"
+              echo "pip-audit returned exit code 1. Findings remain unresolved; see the full step log. The CI job is not evidence that this audit is clean."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### Python dependency audit — ERROR"
+              echo "pip-audit failed with exit code $audit_status. This is a tooling/runtime error, not a report-only vulnerability result."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$audit_status"
+          fi
+
+      - name: Audit Node dependencies (report-only)
+        shell: bash
+        working-directory: apps/web
+        run: |
+          set +e
+          npm audit --audit-level=high --json > /tmp/npm-audit.json 2>&1
+          audit_status=$?
+          cat /tmp/npm-audit.json
+          if [ "$audit_status" -gt 1 ]; then
+            {
+              echo "### Node dependency audit — ERROR"
+              echo "npm audit failed with exit code $audit_status. This is a tooling/runtime error, not a clean audit."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$audit_status"
+          fi
+
+          AUDIT_EXIT_CODE="$audit_status" node - <<'NODE'
+          const fs = require("node:fs");
+
+          let report;
+          try {
+            report = JSON.parse(fs.readFileSync("/tmp/npm-audit.json", "utf8"));
+          } catch (error) {
+            fs.appendFileSync(
+              process.env.GITHUB_STEP_SUMMARY,
+              "### Node dependency audit — ERROR\nThe npm audit output was not valid JSON; inspect the step log.\n",
+            );
+            console.error("Could not parse npm audit JSON:", error);
+            process.exit(2);
+          }
+
+          const counts = report.metadata?.vulnerabilities;
+          if (!counts || !Number.isInteger(counts.total)) {
+            fs.appendFileSync(
+              process.env.GITHUB_STEP_SUMMARY,
+              "### Node dependency audit — ERROR\nThe npm audit report did not contain vulnerability metadata; inspect the step log.\n",
+            );
+            process.exit(2);
+          }
+
+          const names = Object.entries(report.vulnerabilities ?? {}).map(
+            ([name, item]) => `- ${name}: ${item.severity}`,
+          );
+          const summary = [
+            counts.total === 0
+              ? "### Node dependency audit — CLEAN"
+              : "### Node dependency audit — FINDINGS (report-only)",
+            `npm audit exit code: ${process.env.AUDIT_EXIT_CODE}`,
+            `Total: ${counts.total}; critical: ${counts.critical}; high: ${counts.high}; moderate: ${counts.moderate}; low: ${counts.low}; info: ${counts.info}`,
+            ...(names.length ? names : ["No affected package names were returned."]),
+            counts.total === 0
+              ? "No known vulnerabilities were reported."
+              : "Findings remain unresolved. The CI job is not evidence that this audit is clean.",
+            "",
+          ].join("\n");
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          console.log(summary);
+          if (Number(process.env.AUDIT_EXIT_CODE) === 1 && counts.total === 0) {
+            console.error("npm audit returned exit code 1 without vulnerability metadata.");
+            process.exit(2);
+          }
+          NODE

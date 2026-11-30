@@ -1,8 +1,10 @@
 .git
 .gitignore
 .env
-node_modules
-.next
+.env.local
+.env.*.local
+**/node_modules
+**/.next
 __pycache__
 *.pyc
 .venv
