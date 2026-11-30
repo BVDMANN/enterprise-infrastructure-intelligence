@@ -4,8 +4,8 @@ Plateforme SaaS B2B de gestion intelligente des infrastructures informatiques �
 visibilité, contrôle, intelligence opérationnelle et optimisation — pour ETI,
 grandes entreprises et, à terme, administrations.
 
-> **Statut : PHASE 0 — fondations.** Aucun module métier n'est encore implémenté.
-> Voir [PROJECT_STATUS.md](PROJECT_STATUS.md) pour l'état exact.
+> **Statut : démonstration Phase 1 sur la branche `integration/p1-demo-api-docs` (PR #91, non fusionnée).** Cette branche contient des parcours API réels décrits dans [la matrice d'intégration](docs/frontend/API_INTEGRATION.md). La branche `main` reste sur les fondations Phase 0 tant que les PR ne sont pas intégrées.
+> Voir [PROJECT_STATUS.md](PROJECT_STATUS.md) pour le suivi global et [le runbook de démonstration](docs/demo/LOCAL_DEMO_RUNBOOK.md) pour démarrer cette branche.
 > Nom de travail provisoire : *Enterprise Infrastructure Intelligence*.
 
 ## Vision (résumé)
@@ -35,11 +35,11 @@ chiffrées, mTLS, identité unique par connecteur). Détail :
 
 ## Démarrage (développement)
 
-Prérequis : Docker + Docker Compose, Node.js 20+, Python 3.12+.
+Prérequis : Docker Engine + Docker Compose v2. Python 3.12 est requis pour créer le premier administrateur depuis l'hôte ; Node.js 22 est requis uniquement si le frontend est lancé hors Docker.
 
 ```bash
 cp .env.example .env        # puis renseigner les valeurs (jamais de secret réel en clair)
-docker compose up --build
+docker compose up -d --build
 # Web : http://localhost:3000 — API : http://localhost:8000 — API docs : http://localhost:8000/docs
 ```
 
