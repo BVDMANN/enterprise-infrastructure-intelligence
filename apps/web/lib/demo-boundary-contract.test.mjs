@@ -45,16 +45,16 @@ const apiBackedPages = [
 ];
 
 for (const page of apiBackedPages) {
-  test(`${page.name} uses authenticated API data, not demo fixtures`, () => {
+  test(page.name + " uses authenticated API data, not demo fixtures", () => {
     const source = read(page.path);
 
-    assert.match(source, /from\\s+["']@\\/lib\\/api["']/);
+    assert.match(source, /from\s+["']@\/lib\/api["']/);
     for (const symbol of page.symbols) {
-      assert.match(source, new RegExp(`\\\\b${symbol}\\\\b`));
+      assert.match(source, new RegExp("\\b" + symbol + "\\b"));
     }
     assert.doesNotMatch(
       source,
-      /(?:from\\s*|import\\s*\\()\\s*["'][^"']*demo-data(?:\\.ts)?["']/,
+      /(?:from\s*|import\s*\()\s*["'][^"']*demo-data(?:\.ts)?["']/,
     );
   });
 }
@@ -64,10 +64,10 @@ test("API client propagates HTTP errors instead of falling back to demo fixtures
 
   assert.doesNotMatch(
     client,
-    /(?:from\\s*|import\\s*\\()\\s*["'][^"']*demo-data(?:\\.ts)?["']/,
+    /(?:from\s*|import\s*\()\s*["'][^"']*demo-data(?:\.ts)?["']/,
   );
-  assert.match(client, /if\\s*\\(!response\\.ok\\)/);
-  assert.match(client, /throw\\s+new\\s+ApiError\\(response\\.status,\\s*detail\\)/);
+  assert.match(client, /if\s*\(!response\.ok\)/);
+  assert.match(client, /throw\s+new\s+ApiError\(response\.status,\s*detail\)/);
 });
 
 test("remaining demo fixtures carry an explicit simulated-data notice", () => {
@@ -78,7 +78,7 @@ test("remaining demo fixtures carry an explicit simulated-data notice", () => {
   assert.match(fixtures, /valeurs fictives/);
   assert.match(fixtures, /aucune infrastructure client connectée/);
 
-  const emails = [...fixtures.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)]
+  const emails = [...fixtures.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)]
     .map(([email]) => email.toLowerCase());
 
   assert.ok(emails.length > 0, "expected demo-only email fixtures");
@@ -91,7 +91,7 @@ test("remaining demo fixtures carry an explicit simulated-data notice", () => {
 test("frontend integration documentation preserves the demo/API boundary", () => {
   const docs = read("../../../docs/frontend/API_INTEGRATION.md");
 
-  assert.match(docs, /apps\\/web\\/lib\\/demo-data\\.ts/);
+  assert.match(docs, /apps\/web\/lib\/demo-data\.ts/);
   assert.match(docs, /valeurs fictives explicitement signalées/);
   assert.match(docs, /ne doivent jamais remplacer silencieusement une erreur API/);
 });
