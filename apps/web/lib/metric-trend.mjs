@@ -33,7 +33,7 @@ const MAX_POINTS = 60;
  * Build a deterministic SVG series from persisted API samples.
  * Mixed metrics/units are rejected instead of being plotted on a misleading scale.
  * The horizontal coordinate is proportional to elapsed time; identical timestamps
- * fall back to sample order so a flat time range remains drawable.
+ * fall back to original sample order so a flat time range remains drawable.
  *
  * @param {readonly MetricTrendSample[]} metrics
  * @returns {MetricTrendResult}
@@ -63,7 +63,12 @@ export function buildMetricTrend(metrics) {
   }
 
   const samples = [];
-  for (const metric of metrics) {
+  for (let order = 0; order < metrics.length; order += 1) {
+    const metric = metrics[order];
+    if (metric === undefined) {
+      continue;
+    }
+
     const value =
       typeof metric.metric_value === "number"
         ? metric.metric_value
@@ -84,12 +89,12 @@ export function buildMetricTrend(metrics) {
       value,
       timestamp,
       recordedAt: metric.recorded_at,
+      order,
     });
   }
 
   samples.sort(
-    (left, right) =>
-      left.timestamp - right.timestamp || left.id.localeCompare(right.id),
+    (left, right) => left.timestamp - right.timestamp || left.order - right.order,
   );
 
   const plottedSamples = samples.slice(-MAX_POINTS);
