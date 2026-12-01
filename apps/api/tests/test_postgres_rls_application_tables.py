@@ -364,12 +364,9 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
                     _set_context(connection, organization_a, user_b)
 
                 _set_context(connection, organization_a, None)
-                assert (
-                    connection.scalar(
-                        text("SELECT current_setting('app.current_user_id', true)")
-                    )
-                    == str(user_a)
-                )
+                assert connection.scalar(
+                    text("SELECT current_setting('app.current_user_id', true)")
+                ) == str(user_a)
                 assert connection.scalars(
                     text("SELECT id FROM infrastructure_assets")
                 ).all() == [asset_a]
