@@ -520,7 +520,6 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
         migrator_engine.dispose()
 
 
-
 def test_agent_token_lookup_context_is_immutable_until_cleared() -> None:
     """The runtime role cannot switch a non-empty agent lookup digest in one transaction."""
     runtime_url = os.environ.get("DATABASE_URL")
