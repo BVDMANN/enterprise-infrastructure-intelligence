@@ -84,7 +84,7 @@ test("insufficient or mixed series are announced through a status region", () =>
   );
   assert.match(page, /mixed-metric/);
   assert.match(page, /mixed-unit/);
-  assert.match(page, /insufficient/);
+  assert.match(page, /Au moins deux échantillons numériques avec un horodatage valide/);
 });
 
 test("API failures remain visible through an alert region", () => {
@@ -96,7 +96,7 @@ test("API failures remain visible through an alert region", () => {
 
   assert.ok(alerts.some((element) => sourceOf(element).includes("errorMessage(error)")));
   assert.match(page, /metrics\.isError/);
-  assert.match(page, /organizations\.isError|organizations\.isError/);
+  assert.match(page, /organizations\.isError/);
 });
 
 test("the source-level sample table remains available beside the chart", () => {
