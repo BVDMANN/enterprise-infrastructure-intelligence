@@ -13,6 +13,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.db.tenant_context import set_current_organization
 
 pytestmark = pytest.mark.skipif(
     os.getenv("EII_POSTGRES_RLS_APPLICATION") != "1",
@@ -21,17 +24,15 @@ pytestmark = pytest.mark.skipif(
 
 
 def _set_context(connection, organization_id, user_id) -> None:
-    connection.execute(
-        text(
-            "SELECT set_config("
-            "'app.current_organization_id', :organization_id, true)"
-        ),
-        {"organization_id": str(organization_id)},
-    )
-    connection.execute(
-        text("SELECT set_config('app.current_user_id', :user_id, true)"),
-        {"user_id": str(user_id)},
-    )
+    """Exercise the production tenant-context helper inside the caller's transaction."""
+    # The fixture owns the outer transaction. A savepoint-backed Session lets
+    # the production helper run without committing or rolling back that transaction.
+    with Session(
+        bind=connection,
+        join_transaction_mode="create_savepoint",
+    ) as db:
+        set_current_organization(db, organization_id, user_id)
+        db.commit()
 
 
 def _sqlstate(error: DBAPIError) -> str | None:
