@@ -83,7 +83,7 @@ export function buildMetricTrend(metrics) {
       id: String(metric.id),
       value,
       timestamp,
-      recordedAt: metric.recorded_at,
+      recoredAt: metric.recorded_at,
     });
   }
 
@@ -135,7 +135,7 @@ export function buildMetricTrend(metrics) {
     max,
     width: WIDTH,
     height: HEIGHT,
-    padding: PADDING
+    padding: PADDING,
     points,
   };
 }
