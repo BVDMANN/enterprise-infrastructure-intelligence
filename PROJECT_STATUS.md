@@ -1,25 +1,19 @@
 # PROJECT_STATUS.md — Enterprise Infrastructure Intelligence
 
-> **ÉTAT COURANT — 01/12/2026 (après intégration PR #119)**
+> **ÉTAT COURANT — 02/12/2026 (snapshot GitHub vérifié)**
 >
-> - **Main** : la convergence Phase 0 / P1-A0 a été intégrée par PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119), squash commit `522f6dd696ed8ffa875a6507deb8d5d98f63f535`. Elle apporte Node 22 dans les stages Web, ports Compose liés à `127.0.0.1`, images non-root, base Alembic `0001_pg_extensions`, classification explicite des audits et `cross-spawn@7.1.2`.
-> - **Dashboard Phase 1** : l'interface est développée sur les branches candidates, pas encore intégrée à `main`. Le dashboard lit les organisations, memberships, inventaire et événements d'audit via API authentifiée ; l'historique des métriques est persisté. Supervision temps réel, alertes et incidents restent non livrés.
-> - **Validation réelle la plus récente du dashboard** : PR [#122](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/122), HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`, run [#399](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46743554710) : 11/11 jobs réussis ; Web 71/71 tests, API 185 passed / 15 skipped, quatre images Docker, Compose smoke, PostgreSQL, Gitleaks et audits sans finding connu. Le smoke a persisté 23 métriques Linux et un événement d'audit, puis confirmé HTTP 401 après révocation du credential.
-> - **Limites de validation** : le contrat de #120/#122 est un test source-level, pas un test navigateur/DOM. Aucun déploiement preview/production n'est actuellement relié à ce dépôt ; aucun projet Vercel n'est lié. La CI ne remplace pas une recette navigateur ni une revue humaine indépendante.
-> - **Sécurité bloquante avant intégration globale** : le contrôle P1-A8 doit encore garantir que le contexte tenant est fixé par la transaction DB et qu'un SQL direct ne peut pas modifier le contexte via `set_config`. Le prototype RLS isolé n'est pas une preuve suffisante de cette garantie.
-> - **Intégration UI** : la branche agrégée `integration/p1-a1-p1-a6-ui` diverge de `main` (372 commits en avance, 1 en retard au contrôle du 01/12/2026). Ne pas la fusionner en bloc ; découper les lots, réconcilier la base et exiger une revue ciblée.
+> - **Main exact** : `d949c845704e5b56654eb6228d9729d02866715c`. La Phase 0 / P1-A0 est intégrée via PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119) (squash `522f6dd696ed8ffa875a6507deb8d5d98f63f535`), puis le statut post-fusion via PR [#123](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/123). Node 22, ports Compose loopback, images non-root, base Alembic et `cross-spawn@7.1.2` sont présents sur main.
+> - **PR historiques #2/#3/#4** : leurs branches sont anciennes et divergentes. Les éléments Phase 0 déjà intégrés à main ne doivent pas être réintroduits en bloc ; tout delta utile doit être extrait depuis main et revu séparément.
+> - **P1-A1 / auth / RBAC** : du code candidat existe hors main. La chaîne [#54](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/54) → [#59](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/59) → [#60](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/60) traite provisioning, invitations et statut des memberships ; [#61](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/61) linéarise les migrations invitations/assets. Run [#253](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46081515761) : 9/9 jobs success sur le HEAD documenté dans #61. Cette chaîne n'est pas intégrée à main.
+> - **Dashboard / audit / inventaire** : les branches candidates [#61/#62/#63](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/61) et [#122](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/122) démontrent des parcours API-backed et des données persistées. Run [#256](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46082136999) : 9/9 sur la chaîne #63 ; run [#399](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46743554710) : 11/11 sur le HEAD #122. Aucun de ces lots n'est intégré à main. Les tests de contrat frontend sont source-level, pas une recette navigateur/DOM.
+> - **P1-A8 — sécurité bloquante** : PR [#112](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/112) a reçu une revue technique publiée sous l'auteur GitHub `BVDMANN`, dont le corps se présente comme une revue Ruby ; l'identité GitHub nominative de Ruby n'est pas vérifiée. Le child [#124](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/124), HEAD `f177eb77446f2c3bd7071886920d110b639f4b23`, run [#405](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46760462209) : 11/11 jobs success. Il apporte uniquement le garde-fou helper-level digest/HTTP 409. Un SQL direct sous le rôle runtime peut encore appeler `set_config` : la frontière DB authentifiée, l'intégration SQLAlchemy transaction/pool et la réduction des grants restent non livrées.
+> - **Dépendances** : sur le HEAD exact #124, `npm audit` est explicitement CLEAN (0 finding / 474 dépendances). Le job d'audit est report-only ; aucun résultat explicite `pip-audit` CLEAN n'est revendiqué ici.
+> - **Déploiement et recette** : aucun preview/production relié au dépôt n'est confirmé. Aucun test navigateur complet n'est revendiqué. La CI verte ne vaut ni acceptation fonctionnelle ni qualification production.
 >
-> Statuts à distinguer : développé ≠ testé en CI ≠ testé dans un navigateur ≠ intégré à main ≠ déployé ≠ prêt pour la production.
-> Dernière mise à jour : **25 novembre 2026** (revue sécurité, ports loopback et Node 22 validés par CI run #54).
-> Audit PHASE 0 : voir §10 — 81/81 fichiers vérifiés, CI verte (dernier run 4/4 jobs),
-> 4 corrections (Dockerfiles COPY + `.dockerignore` + `npm ci` + harmonisation Worker) dans la PR `audit/phase-0`.
-> Audit suite (instruction ChatGPT 25/11) : voir §11 — audit sécurité concret,
-> validations CI manquantes ajoutées (build images + smoke test compose),
-> corrections dans une PR distincte (non fusionnée).
-> Spécification de référence : **MASTER PROMPT V3**.
-> Statut global : **PHASE 0 TERMINÉE — en attente de validation humaine
-> avant PHASE 1.**
-
+> **Statut global** : Phase 0 intégrée à main ; Phase 1 partiellement développée et testée sur des branches candidates, mais pas encore convergée/intégrée à main. P1-A8 reste bloquant pour la garantie multi-tenant de production. Aucun déploiement n'est confirmé.
+>
+> Historique : l'audit initial du 25/11 et les sections ci-dessous restent conservés comme traces historiques ; les statuts courants ci-dessus les supersèdent.
+>
 ## 1. État initial (audit du repository existant)
 
 La PHASE 0 demandait d'abord un audit du repository existant. Résultat :
