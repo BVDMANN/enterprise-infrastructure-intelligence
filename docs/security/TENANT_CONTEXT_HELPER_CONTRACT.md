@@ -36,3 +36,26 @@ The PostgreSQL application-table integration job uses the non-superuser runtime 
 8. Existing audit append-only and runtime privilege-denial checks remain intact.
 
 No schema migration is required.
+
+## Agent lookup digest and HTTP conflict handling
+
+The production helper `set_current_agent_token_hash` follows a separate, narrower
+transaction-local contract:
+
+- Repeating the same non-empty SHA-256 digest is idempotent.
+- A different non-empty digest is rejected while a digest is already set.
+- Passing `None` explicitly clears the lookup digest; this is required by the
+  current credential lookup flow before it establishes the authenticated
+  organization context.
+- A new digest may be set after that explicit clear, and the value must not
+  leak into the next transaction.
+
+`TenantContextConflictError` is an application conflict, not an invalid
+credential. The user organization dependency and agent authentication/metric
+ingestion paths map it to HTTP 409 rather than an unhandled 500 or a misleading
+401. This mapping does not strengthen the database trust boundary: arbitrary
+SQL using the runtime role can still modify caller-settable GUCs directly.
+
+The PostgreSQL runtime-role test covers same-digest idempotence, a rejected
+digest switch, explicit clear/re-establishment, and transaction reset. Unit
+tests cover the user and agent HTTP 409 mappings.
