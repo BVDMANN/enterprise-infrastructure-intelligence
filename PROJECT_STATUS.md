@@ -380,3 +380,63 @@ fusionner dans `main`). Rapport complet :
 - Aucun endpoint métier, table d'organisation, mécanisme d'authentification ou secret réel n'a été ajouté.
 
 **Statut :** PR #4 est ouverte, non-draft et non fusionnée (état GitHub vérifié). Elle est prête pour revue. Prochain sous-lot prévu : P1-A1 organisations, utilisateurs et memberships, avec contraintes d'unicité et tests négatifs avant toute route métier.
+
+
+## 14. État consolidé vérifié — 01/12/2026 (GitHub)
+
+> Cette section remplace les statuts historiques ci-dessus pour le pilotage courant. Les sections antérieures sont conservées comme historique et ne doivent pas être interprétées comme l'état de `main`.
+
+### Référence de livraison et état de main
+
+- Dépôt : `BVDMANN/enterprise-infrastructure-intelligence`.
+- `main` reste au SHA `076535cf948617208c4194c4f7262e5eced30b58`.
+- La branche `main` est actuellement non protégée (`protected: false`, required status checks désactivés). Aucune règle ni permission n'a été modifiée par ce pilotage.
+- Sur ce HEAD, `docker-compose.yml` publie PostgreSQL, Redis, API et Web sans adresse hôte explicite (`5432:5432`, `6379:6379`, `8000:8000`, `3000:3000`). Le Dockerfile Web utilise encore Node 20 dans ses trois stages et `npm install`.
+- **Conséquence : Phase 0 n'est pas clôturée sur main.** Les corrections validées dans des branches/PR ne sont pas intégrées tant qu'une revue et une intégration autorisée ne sont pas effectuées.
+
+### Candidat de convergence Phase 0 / P1-A0
+
+- PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119), branche `phase0/convergence-main-cross-spawn-7-1-2`.
+- HEAD exact : `d96f646c1a32c97f8e7ec02724b06f562e12b8d0`.
+- Comparaison directe à `main` : 67 commits en avance, 0 en retard, 25 fichiers modifiés.
+- Run exact [#395](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46724980506) : completed / success, 7/7 jobs.
+- Le candidat contient les ports Compose liés à `127.0.0.1`, Node 22 dans les trois stages Web, Actions GitHub v7 / runtime Node 24, virtualenv Python dans les images, fondation Alembic `0001_pg_extensions`, et verrouillage `cross-spawn@7.1.2`.
+- Sur ce HEAD précis, pip-audit ne trouve aucun avis connu et npm audit termine avec exit 0 / 0 finding. Les étapes gardent une classification explicite CLEAN / FINDINGS / ERROR ; un finding connu reste report-only, tandis qu'une erreur d'installation/exécution/parsing doit échouer.
+- Le run #395 a validé Web (4 tests, lint, typecheck, build), API (Ruff et 5 tests), quatre images Docker non-root, Compose config/smoke, migration downgrade puis double upgrade, et Gitleaks.
+- La PR reste Draft et non fusionnée en attente d'une revue indépendante du diff cumulatif.
+
+### PR historiques Phase 0 — périmètres à ne pas confondre
+
+| PR | HEAD | Constat propre à la branche |
+|---|---|---|
+| [#2](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/2) | `ec7c7975c6cacba634849b0692ef71aeeef8d85d` | Node 20 dans les trois stages Web ; ports Docker sans binding loopback explicite ; 8 fichiers. |
+| [#3](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/3) | `b916147b29a705a306fd00d480ae584e82bded01` | Node 22 et ports loopback présents ; ancien workflow/actions et audits historiques avec findings report-only / `continue-on-error`. |
+| [#4](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/4) | `25091e090267d72fae394c80a21b5c563ea0fdf3` | Fondation Alembic initiale `citext`, sans tables métier P1-A1 ; runtime/actions historiques. |
+
+Ces trois PR restent ouvertes et non fusionnées. Les corrections des descendants ne doivent pas être attribuées à leur HEAD source.
+
+### Démonstration Phase 1 — fonctions intégrées sur branches, pas sur main
+
+- La branche de démonstration [PR #116](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/116), HEAD `e3830c9a8584cdd05a0959583d38bd10434f1624`, contient une interface réellement raccordée aux API authentifiées pour les fonctions décrites dans `docs/frontend/API_INTEGRATION.md`.
+- Run [#386](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46621047959) : 11/11 jobs réussis. Le smoke Compose a notamment validé l'ingestion du collecteur Linux, les métriques persistées et le refus HTTP 401 après révocation d'un credential.
+- Fonctions intégrées documentées : session locale HttpOnly + CSRF ; organisations ; memberships, rôles et invitations ; inventaire Infrastructure ; historique des métriques persistées ; credentials d'agents ; ingestion du collecteur Linux ; dashboard alimenté par API ; événements d'audit persistés.
+- La page Audit annonce explicitement une couverture métier partielle. L'historique des métriques n'est pas un flux temps réel. L'agent Linux n'a pas de spool hors ligne, de retry automatique, de mTLS ni de rotation automatique des credentials.
+- La découverte automatique Proxmox/AWS/Azure, les invités VM/containers, le moteur d'alertes, l'incident management, OIDC fédéré et MFA ne sont pas livrés.
+- Le fichier de fixtures `apps/web/lib/demo-data.ts` existe encore ; il ne doit jamais servir de fallback silencieux à une erreur API. Les pages annoncées comme réelles doivent continuer à utiliser les API authentifiées.
+- Les PR [#117](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/117), [#118](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/118) et [#120](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/120) ajoutent respectivement le graphique de métriques persistées, le tri stable des timestamps identiques et le contrat source/accessibilité de la page. Runs exacts #392, #394 et #397 : 11/11 jobs chacun. Le test de #120 est un contrat source-level, pas un test navigateur/DOM.
+- Ces fonctions restent sur leurs branches/PR ouvertes ; elles ne sont pas intégrées à `main`.
+
+### Isolation multi-tenant — limite P1-A8 non levée
+
+- [PR #111](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/111) teste le helper réel `set_current_organization` contre les tables applicatives RLS avec le rôle runtime non-superutilisateur.
+- [PR #112](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/112) ajoute un invariant Python empêchant le changement de tenant/acteur par le helper dans une même transaction.
+- **Limite explicite :** du SQL arbitraire exécuté avec le rôle runtime peut encore appeler directement `set_config` et contourner ce garde-fou Python.
+- Les PR #83–#86 et #94–#95 valident des mécaniques HMAC/advisory-lock, rotation, savepoints, read-only, révocations concurrentes et REPEATABLE READ dans un prototype PostgreSQL isolé. Ce prototype n'est pas intégré au gestionnaire de transactions SQLAlchemy de production et n'est pas une preuve d'isolation production.
+- P1-A8 reste donc IN_PROGRESS / BLOCKED pour toute revendication de frontière DB contre SQL arbitraire. Une revue indépendante PostgreSQL/SQLAlchemy et une intégration sur le vrai cycle d'authentification/transactions restent nécessaires.
+
+### Avertissements et critères restants
+
+- Les logs Web conservent les avertissements ERESOLVE de peer ranges entre ESLint 10 et les plugins import / JSX a11y / React, ainsi que la dépréciation Recharts 2.15.4. Ils ne sont ni des findings npm audit ni des corrections effectuées ; ne pas les masquer par override, `--force`, `--legacy-peer-deps` ou désactivation de règles.
+- La validation locale sur un poste de développement Docker normal reste distincte du smoke CI hébergé.
+- Critères avant clôture Phase 0 : revue indépendante de #119, vérification des 25 fichiers et logs exacts, CI fraîche sur le HEAD examiné, documentation cohérente, puis intégration autorisée. Aucune fusion ou aucun déploiement n'est demandé par cette section.
+- Critères avant clôture P1-A8 : contexte authentifié DB-bound sur les transactions réelles, échec fermé contre GUC forgés par SQL direct, tests négatifs sur les tables RLS métier, rollback/savepoint/pool/concurrence/révocation, revue indépendante et CI verte.
