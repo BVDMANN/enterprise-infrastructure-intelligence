@@ -104,3 +104,32 @@ métriques fiables.
 - Les vulnérabilités Starlette/Pytest et npm restent ouvertes et suivies en report-only ; aucune mise à niveau majeure automatique n'a été appliquée.
 - Runtime des actions GitHub encore averti (checkout@v4/setup-node@v4/setup-python@v5 Node 20 forcé vers Node 24) — lot CI séparé.
 - Phase 1 : voir `PHASE1_PLAN.md`. L'implémentation métier ne démarre pas avant les critères de sécurité et la validation locale P1-01.
+
+
+## État de pilotage vérifié — 01/12/2026
+
+> Les lignes des sections historiques ci-dessus décrivent les premiers lots de novembre. Pour l'état courant, utiliser cette matrice. Une validation CI sur une branche ne signifie ni intégration dans main, ni acceptation sécurité, ni préparation production.
+
+| Lot / périmètre | Statut courant | Preuve / branche | Reste à accepter |
+|---|---|---|---|
+| Phase 0 sur `main` | BLOCKED | `main` = `076535cf948617208c4194c4f7262e5eced30b58`; ports non loopback, Web Node 20, branche non protégée | Revue indépendante et intégration autorisée du candidat |
+| P1-A0 / convergence | TESTED / IN_REVIEW | [PR #119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119), HEAD `d96f646c1a32c97f8e7ec02724b06f562e12b8d0`, run #395 7/7 | Revue du diff cumulatif de 25 fichiers ; ne pas déclarer main corrigée avant intégration |
+| Audits Phase 0 | CLEAN sur le HEAD #119 ; REPORT-ONLY avec classification | Run #395 : pip-audit sans avis connu, npm audit exit 0 / 0 finding | Conserver CLEAN / FINDINGS / ERROR ; erreurs d'outil bloquantes ; ne pas extrapoler au HEAD historique #3 ou #107 |
+| P1-A1 organisations / memberships | IMPLEMENTED / TESTED sur branches, non intégré à main | API et écrans réels dans la chaîne démo #116 ; tests PostgreSQL membership/concurrency et provisioning dans les branches descendantes | Revue indépendante, vérification de tous les tests négatifs et intégration |
+| P1-A2 session locale | INTEGRATED sur la branche démo | Login, `/auth/me`, logout, cookie HttpOnly et CSRF documentés dans `docs/frontend/API_INTEGRATION.md` | OIDC fédéré et MFA restent TODO ; revue sécurité de session |
+| P1-A3 RBAC | INTEGRATED sur la branche démo | Contrôles d'autorisation serveur sur routes protégées ; rôles et permissions exposés par API | Revue des matrices positives/négatives et intégration |
+| P1-A5 audit trail | IN_PROGRESS | Journal append-only et événements réels visibles dans Audit/dashboard | Couverture métier partielle ; instrumenter les opérations manquantes et tester l'immutabilité |
+| P1-A6 inventaire / métriques | TESTED sur branche démo | Actifs persistés et historique API ; PR #117 ajoute un graphique dérivé des échantillons persistés | Revue visuelle navigateur ; pas de temps réel ni de polling |
+| P1-A7 agent Linux | TESTED en CI éphémère | PR #116 / run #386 : heartbeat, métriques persistées, audit et révocation HTTP 401 | Installation sur hôte cible non prouvée ; spool, retry, mTLS et rotation automatique TODO |
+| P1-A8 isolation transactionnelle | BLOCKED pour garantie DB contre SQL arbitraire | PR #112 protège le helper Python ; prototype HMAC isolé PR #83–#95 non intégré | Intégration HMAC DB-bound au vrai gestionnaire SQLAlchemy, tests SQL direct/savepoint/pool/concurrence et revue indépendante |
+| Démonstration navigable | IN_REVIEW sur branches | Dashboard, organisations, utilisateurs/rôles, infrastructure, audit et métriques API-backed sur #116–#120 | Vérifier le parcours navigateur complet ; étiqueter les limites ; aucune donnée fictive comme fallback API |
+| Préparation production | TODO / NOT ACCEPTED | Aucun déploiement ni homologation | Revue sécurité humaine, exploitation, sauvegardes, observabilité, conformité et décision de mise en production |
+
+### Prochain lot concret
+
+1. Obtenir une revue indépendante de la PR #119 sur le SHA exact `d96f646c1a32c97f8e7ec02724b06f562e12b8d0`.
+2. Résoudre les peer warnings ESLint 10 avec des versions réellement compatibles, sans désactiver les règles ni forcer npm.
+3. Intégrer le contexte tenant DB-bound au gestionnaire de transactions SQLAlchemy ; ne pas confondre le prototype RLS isolé avec la sécurité applicative.
+4. Effectuer une revue navigateur du parcours de démonstration et compléter les tests d'intégration manquants.
+
+Aucun merge, déploiement, ajout de secret réel, changement de permission sensible ou suppression de données/branches n'est autorisé par ce backlog.
