@@ -1,9 +1,40 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import ts from "typescript";
 
 function read(relativePath) {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");
+}
+
+function queryFnIdentifiers(source) {
+  const sourceFile = ts.createSourceFile(
+    "page.tsx",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const identifiers = new Set();
+
+  function collectIdentifiers(node) {
+    if (ts.isIdentifier(node)) identifiers.add(node.text);
+    ts.forEachChild(node, collectIdentifiers);
+  }
+
+  function visit(node) {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "queryFn"
+    ) {
+      collectIdentifiers(node.initializer);
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return identifiers;
 }
 
 const apiBackedPages = [
@@ -25,7 +56,11 @@ const apiBackedPages = [
   {
     name: "users and roles",
     path: "../app/users/page.tsx",
-    symbols: ["getOrganizations", "getOrganizationRoles"],
+    symbols: [
+      "getOrganizations",
+      "getOrganizationMembers",
+      "getOrganizationRoles",
+    ],
   },
   {
     name: "infrastructure inventory",
@@ -49,8 +84,12 @@ for (const page of apiBackedPages) {
     const source = read(page.path);
 
     assert.match(source, /from\s+["']@\/lib\/api["']/);
+    const queryIdentifiers = queryFnIdentifiers(source);
     for (const symbol of page.symbols) {
-      assert.match(source, new RegExp("\\b" + symbol + "\\b"));
+      assert.ok(
+        queryIdentifiers.has(symbol),
+        symbol + " must be referenced by a queryFn, not merely imported",
+      );
     }
     assert.doesNotMatch(
       source,
