@@ -255,7 +255,7 @@ export default function DashboardPage() {
           </p>
           <p className="mt-0.5 text-xs leading-5 text-amber-800">
             Organisations, utilisateurs, inventaire et audit : API authentifiée selon vos permissions.
-            Agents, métriques temps réel, alertes et incidents ne sont pas encore intégrés.
+            Le collecteur Linux et l’historique des métriques sont disponibles dans l’application ; la supervision temps réel, les alertes et les incidents ne sont pas encore livrés.
           </p>
         </div>
         <span className="rounded-full border border-amber-300 bg-white/70 px-3 py-1 text-[10px] font-bold tracking-[0.12em] text-amber-800">
@@ -443,7 +443,7 @@ export default function DashboardPage() {
                 {health?.api_version ? ` · Version ${health.api_version}` : ""}
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                Healthcheck, organisations, membres et journal d’audit : API réelle (couverture partielle). Ressources : démonstration.
+                Healthcheck, organisations, membres, inventaire et audit : API réelle (couverture partielle). Supervision temps réel : non disponible.
               </p>
             </div>
           </div>
