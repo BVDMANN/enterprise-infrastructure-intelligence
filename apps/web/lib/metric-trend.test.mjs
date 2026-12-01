@@ -42,15 +42,20 @@ test("spaces the time axis proportionally to elapsed time", () => {
   assert.ok(trend.points[1].x < trend.padding + plotWidth / 2);
 });
 
-test("uses sample order when every timestamp is identical", () => {
-  const trend = buildMetricTrend([
-    sample("a", "cpu.utilization", 10, "2026-12-01T10:00:00Z"),
-    sample("b", "cpu.utilization", 20, "2026-12-01T10:00:00Z"),
-    sample("c", "cpu.utilization", 30, "2026-12-01T10:00:00Z"),
-  ]);
+test("uses original sample order when every timestamp is identical", () => {
+  const input = [
+    sample("sample-z", "cpu.utilization", 10, "2026-12-01T10:00:00Z"),
+    sample("sample-a", "cpu.utilization", 20, "2026-12-01T10:00:00Z"),
+    sample("sample-m", "cpu.utilization", 30, "2026-12-01T10:00:00Z"),
+  ];
+  const trend = buildMetricTrend(input);
 
   assert.equal(trend.status, "ready");
   if (trend.status !== "ready") return;
+  assert.deepEqual(
+    trend.points.map((point) => point.id),
+    ["sample-z", "sample-a", "sample-m"],
+  );
   assert.deepEqual(
     trend.points.map((point) => point.x),
     [trend.padding, trend.width / 2, trend.width - trend.padding],
