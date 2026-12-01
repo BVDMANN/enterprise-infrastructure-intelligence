@@ -10,7 +10,7 @@ on:
 
 jobs:
   web:
-    name: Web (lint / typecheck / build)
+    name: Web (tests / lint / typecheck / build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -23,6 +23,8 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+      - name: Run Web configuration contract tests
+        run: npm run test:api
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
