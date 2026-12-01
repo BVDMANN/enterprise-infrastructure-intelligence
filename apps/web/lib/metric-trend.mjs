@@ -83,7 +83,7 @@ export function buildMetricTrend(metrics) {
       id: String(metric.id),
       value,
       timestamp,
-      recoredAt: metric.recorded_at,
+      recordedAt: metric.recorded_at,
     });
   }
 
