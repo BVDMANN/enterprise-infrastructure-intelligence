@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PageHeading } from "@/components/page-heading";
+import { buildMetricTrend } from "@/lib/metric-trend.mjs";
 import {
   ApiError,
   getInfrastructureAssetMetrics,
@@ -96,6 +97,16 @@ export default function InfrastructureMetricsPage() {
   }
 
   const selectedAsset = assets.data?.find((asset) => asset.id === assetId);
+
+  const metricTrend = metrics.isSuccess
+    ? buildMetricTrend(metrics.data)
+    : null;
+  const metricTrendMessage =
+    metricTrend?.status === "mixed-metric"
+      ? "Plusieurs métriques sont présentes. Filtrez sur un nom de métrique pour comparer une série homogène."
+      : metricTrend?.status === "mixed-unit"
+        ? "Les échantillons utilisent des unités différentes. La tendance est masquée pour éviter une comparaison trompeuse."
+        : "Au moins deux échantillons numériques avec un horodatage valide sont nécessaires pour tracer une tendance.";
 
   return (
     <AppShell>
@@ -272,6 +283,97 @@ export default function InfrastructureMetricsPage() {
                 Les mesures apparaîtront après une soumission via l’API opérateur ou un agent Linux enrôlé.
                 Le collecteur n’est pas démarré par Compose ; son installation systemd est documentée.
               </p>
+            </div>
+          )}
+          {metrics.isSuccess && metrics.data.length > 0 && (
+            <div className="border-b border-slate-200 px-5 py-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Tendance des mesures persistées
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Série chronologique issue de l’API · 60 échantillons numériques maximum
+                  </p>
+                </div>
+                {metricTrend?.status === "ready" && (
+                  <div className="flex flex-wrap gap-3 text-xs tabular-nums text-slate-600">
+                    <span>
+                      Min. : {formatMetricValue(metricTrend.min)}
+                      {metricTrend.unit ? ` ${metricTrend.unit}` : ""}
+                    </span>
+                    <span>
+                      Max. : {formatMetricValue(metricTrend.max)}
+                      {metricTrend.unit ? ` ${metricTrend.unit}` : ""}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {metricTrend?.status === "ready" ? (
+                <>
+                  <svg
+                    role="img"
+                    aria-label={`Évolution de ${metricTrend.metricName} sur ${metricTrend.count} échantillons`}
+                    viewBox={`0 0 ${metricTrend.width} ${metricTrend.height}`}
+                    preserveAspectRatio="none"
+                    className="mt-4 h-52 w-full"
+                  >
+                    <title>Évolution de {metricTrend.metricName}</title>
+                    <desc>
+                      {metricTrend.count} valeurs numériques persistées, triées par horodatage source.
+                    </desc>
+                    {[
+                      metricTrend.padding,
+                      metricTrend.height / 2,
+                      metricTrend.height - metricTrend.padding,
+                    ].map((y) => (
+                      <line
+                        key={y}
+                        x1={metricTrend.padding}
+                        x2={metricTrend.width - metricTrend.padding}
+                        y1={y}
+                        y2={y}
+                        stroke="#e2e8f0"
+                        strokeDasharray="4 5"
+                      />
+                    ))}
+                    <polyline
+                      fill="none"
+                      stroke="#1d4ed8"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={metricTrend.points
+                        .map((point) => `${point.x},${point.y}`)
+                        .join(" ")}
+                    />
+                    {metricTrend.points.map((point) => (
+                      <circle
+                        key={point.id}
+                        cx={point.x}
+                        cy={point.y}
+                        r="3"
+                        fill="#1d4ed8"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                      />
+                    ))}
+                  </svg>
+                  <div className="mt-2 flex justify-between gap-3 text-xs text-slate-500">
+                    <span>{formatTimestamp(metricTrend.points[0].recordedAt)}</span>
+                    <span>
+                      {formatTimestamp(
+                        metricTrend.points[metricTrend.points.length - 1].recordedAt,
+                      )}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <p role="status" className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+                  {metricTrendMessage}
+                </p>
+              )}
             </div>
           )}
           {metrics.isSuccess && metrics.data.length > 0 && (
