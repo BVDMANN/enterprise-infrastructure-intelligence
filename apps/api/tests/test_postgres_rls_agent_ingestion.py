@@ -84,11 +84,18 @@ def test_authenticated_agent_can_write_only_its_bound_tenant_metrics() -> None:
                     ),
                 ]
             )
-            db.flush()
+            db.commit()
 
-            set_current_organization(db, organization_a.id, user_a.id)
+            organization_a_id = organization_a.id
+            organization_b_id = organization_b.id
+            user_a_id = user_a.id
+            user_b_id = user_b.id
+
+        # Each tenant's RLS-protected rows are seeded in its own transaction.
+        with Session(migrator_engine) as db:
+            set_current_organization(db, organization_a_id, user_a_id)
             asset_a = InfrastructureAsset(
-                organization_id=organization_a.id,
+                organization_id=organization_a_id,
                 name=f"Agent A {suffix}",
                 asset_type="server",
             )
@@ -96,21 +103,19 @@ def test_authenticated_agent_can_write_only_its_bound_tenant_metrics() -> None:
             db.flush()
             credential = create_agent_credential(
                 db,
-                organization_id=organization_a.id,
+                organization_id=organization_a_id,
                 asset_id=asset_a.id,
-                created_by_user_id=user_a.id,
+                created_by_user_id=user_a_id,
                 name="postgres-agent-a",
             )
-
-            organization_a_id = organization_a.id
-            organization_b_id = organization_b.id
             asset_a_id = asset_a.id
-            user_a_id = user_a.id
             token = credential.token
+            db.commit()
 
-            set_current_organization(db, organization_b.id, user_b.id)
+        with Session(migrator_engine) as db:
+            set_current_organization(db, organization_b_id, user_b_id)
             asset_b = InfrastructureAsset(
-                organization_id=organization_b.id,
+                organization_id=organization_b_id,
                 name=f"Agent B {suffix}",
                 asset_type="server",
             )

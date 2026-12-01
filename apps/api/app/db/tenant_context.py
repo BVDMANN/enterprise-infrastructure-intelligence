@@ -8,32 +8,68 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 
+class TenantContextConflictError(ValueError):
+    """Raised when a transaction attempts to change its tenant or actor context."""
+
+
 def set_current_organization(
     db: Session,
     organization_id: UUID,
     user_id: UUID | None = None,
 ) -> None:
-    """Set tenant/user context only for the current transaction.
+    """Set one tenant/user context for the current PostgreSQL transaction.
 
-    SQLite tests remain unchanged. On PostgreSQL, the policies require both
-    values and independently verify that the user has an active membership
-    in the selected organization. Omitting user_id never clears an existing
-    transaction-local user context.
+    Repeating the same context is idempotent. A different organization or
+    actor is rejected before either GUC is changed. Omitting user_id never
+    clears an existing transaction-local user context.
+
+    This helper-level invariant prevents accidental context switching through
+    the application API. It is not a database trust boundary against arbitrary
+    SQL that calls set_config directly; the separate HMAC P1-A8 prototype is
+    not integrated by this function.
     """
     if db.get_bind().dialect.name != "postgresql":
         return
+
+    current_organization_id, current_user_id = db.execute(
+        text(
+            "SELECT "
+            "NULLIF(current_setting('app.current_organization_id', true), ''), "
+            "NULLIF(current_setting('app.current_user_id', true), '')"
+        )
+    ).one()
+
+    requested_organization_id = str(organization_id)
+    requested_user_id = str(user_id) if user_id is not None else None
+
+    if (
+        current_organization_id is not None
+        and current_organization_id != requested_organization_id
+    ):
+        raise TenantContextConflictError(
+            "Organization context cannot change within a transaction"
+        )
+
+    if (
+        requested_user_id is not None
+        and current_user_id is not None
+        and current_user_id != requested_user_id
+    ):
+        raise TenantContextConflictError(
+            "User context cannot change within a transaction"
+        )
 
     db.execute(
         text(
             "SELECT set_config("
             "'app.current_organization_id', :organization_id, true)"
         ),
-        {"organization_id": str(organization_id)},
+        {"organization_id": requested_organization_id},
     )
-    if user_id is not None:
+    if requested_user_id is not None:
         db.execute(
             text("SELECT set_config('app.current_user_id', :user_id, true)"),
-            {"user_id": str(user_id)},
+            {"user_id": requested_user_id},
         )
 
 

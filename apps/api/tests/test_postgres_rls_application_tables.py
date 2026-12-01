@@ -15,7 +15,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.tenant_context import set_current_organization
+from app.db.tenant_context import (
+    TenantContextConflictError,
+    set_current_organization,
+)
 
 pytestmark = pytest.mark.skipif(
     os.getenv("EII_POSTGRES_RLS_APPLICATION") != "1",
@@ -68,8 +71,7 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
     event_b = uuid4()
 
     try:
-        # The migration owner is subject to FORCE RLS too; seed each tenant
-        # only after setting both transaction-local context values.
+        # Validate role separation and seed the shared identity rows first.
         with migrator_engine.begin() as connection:
             assert connection.scalar(text("SELECT current_user")) == migrator_role
 
@@ -170,6 +172,9 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
                 ],
             )
 
+        # RLS-protected rows for each tenant are seeded in separate transactions.
+        # Transaction-local tenant context must not switch from A to B in one tx.
+        with migrator_engine.begin() as connection:
             _set_context(connection, organization_a, user_a)
             connection.execute(
                 text(
@@ -192,6 +197,7 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
                 },
             )
 
+        with migrator_engine.begin() as connection:
             _set_context(connection, organization_b, user_b)
             connection.execute(
                 text(
@@ -348,8 +354,25 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
                     == 1
                 )
 
-                # A valid tenant ID alone is insufficient: the context user
-                # must also have an active membership in that tenant.
+                # The production helper must not switch tenant or actor identity
+                # inside this transaction. A failed switch must leave A intact.
+                with pytest.raises(TenantContextConflictError):
+                    _set_context(connection, organization_b, user_b)
+                with pytest.raises(TenantContextConflictError):
+                    _set_context(connection, organization_b, None)
+                with pytest.raises(TenantContextConflictError):
+                    _set_context(connection, organization_a, user_b)
+
+                _set_context(connection, organization_a, None)
+                assert connection.scalar(
+                    text("SELECT current_setting('app.current_user_id', true)")
+                ) == str(user_a)
+                assert connection.scalars(
+                    text("SELECT id FROM infrastructure_assets")
+                ).all() == [asset_a]
+
+            # A valid tenant ID alone is insufficient: user A is not a member of B.
+            with connection.begin():
                 _set_context(connection, organization_b, user_a)
                 assert (
                     connection.scalar(
@@ -359,6 +382,8 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
                 )
                 assert connection.scalar(text("SELECT count(*) FROM audit_events")) == 0
 
+            # A fresh transaction may establish tenant B with its active member.
+            with connection.begin():
                 _set_context(connection, organization_b, user_b)
                 assert connection.scalars(
                     text("SELECT id FROM infrastructure_assets")
