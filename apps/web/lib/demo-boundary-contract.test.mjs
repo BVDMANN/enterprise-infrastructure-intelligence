@@ -134,3 +134,20 @@ test("frontend integration documentation preserves the demo/API boundary", () =>
   assert.match(docs, /valeurs fictives explicitement signalées/);
   assert.match(docs, /ne doivent jamais remplacer silencieusement une erreur API/);
 });
+
+
+test("dashboard labels persisted inventory as API-backed and keeps real-time limits explicit", () => {
+  const dashboard = read("../app/page.tsx");
+
+  assert.ok(dashboard.includes("getOrganizationInfrastructureAssets"));
+  assert.ok(!dashboard.includes("Ressources : démonstration"));
+  assert.ok(
+    dashboard.includes("inventaire et audit : API réelle (couverture partielle)"),
+  );
+  assert.ok(
+    dashboard.includes(
+      "Le collecteur Linux et l’historique des métriques sont disponibles dans l’application",
+    ),
+  );
+  assert.ok(dashboard.includes("Supervision temps réel : non disponible"));
+});
