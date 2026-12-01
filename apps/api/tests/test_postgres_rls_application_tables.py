@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.tenant_context import (
     TenantContextConflictError,
+    set_current_agent_token_hash,
     set_current_organization,
 )
 
@@ -517,3 +518,77 @@ def test_real_inventory_and_audit_tables_enforce_tenant_rls() -> None:
     finally:
         runtime_engine.dispose()
         migrator_engine.dispose()
+
+
+
+def test_agent_token_lookup_context_is_immutable_until_cleared() -> None:
+    """The runtime role cannot switch a non-empty agent lookup digest in one transaction."""
+    runtime_url = os.environ.get("DATABASE_URL")
+    assert runtime_url, "DATABASE_URL must use the non-superuser runtime role."
+
+    runtime_role = os.getenv("EII_RUNTIME_ROLE", "eii_runtime")
+    runtime_engine = create_engine(
+        runtime_url,
+        pool_size=1,
+        max_overflow=0,
+        pool_pre_ping=True,
+    )
+    try:
+        with Session(runtime_engine) as db:
+            with db.begin():
+                assert db.scalar(text("SELECT current_user")) == runtime_role
+
+                digest_a = "a" * 64
+                digest_b = "b" * 64
+                set_current_agent_token_hash(db, digest_a)
+                set_current_agent_token_hash(db, digest_a)
+
+                with pytest.raises(TenantContextConflictError):
+                    set_current_agent_token_hash(db, digest_b)
+
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT current_setting("
+                            "'app.current_agent_token_hash', true)"
+                        )
+                    )
+                    == digest_a
+                )
+
+                # Explicit clearing is required by authenticate_agent_credential
+                # after its indexed lookup; a fresh digest may then be established.
+                set_current_agent_token_hash(db, None)
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT NULLIF(current_setting("
+                            "'app.current_agent_token_hash', true), '')"
+                        )
+                    )
+                    is None
+                )
+                set_current_agent_token_hash(db, digest_b)
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT current_setting("
+                            "'app.current_agent_token_hash', true)"
+                        )
+                    )
+                    == digest_b
+                )
+                set_current_agent_token_hash(db, None)
+
+            with db.begin():
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT NULLIF(current_setting("
+                            "'app.current_agent_token_hash', true), '')"
+                        )
+                    )
+                    is None
+                )
+    finally:
+        runtime_engine.dispose()
