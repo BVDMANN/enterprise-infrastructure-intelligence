@@ -63,7 +63,12 @@ export function buildMetricTrend(metrics) {
   }
 
   const samples = [];
-  for (const [order, metric] of metrics.entries()) {
+  for (let order = 0; order < metrics.length; order += 1) {
+    const metric = metrics[order];
+    if (metric === undefined) {
+      continue;
+    }
+
     const value =
       typeof metric.metric_value === "number"
         ? metric.metric_value
