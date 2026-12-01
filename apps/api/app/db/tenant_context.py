@@ -74,7 +74,12 @@ def set_current_organization(
 
 
 def set_current_agent_token_hash(db: Session, token_hash: str | None) -> None:
-    """Expose only one digest to the transaction-local agent lookup RLS policy."""
+    """Expose one digest at a time to the transaction-local agent lookup policy.
+
+    Repeating the same digest is idempotent. A different non-empty digest is
+    rejected until the caller explicitly clears the lookup context with None.
+    This remains an application-helper invariant, not a database trust boundary.
+    """
     if token_hash is not None and (
         len(token_hash) != 64
         or any(character not in "0123456789abcdef" for character in token_hash)
@@ -83,6 +88,21 @@ def set_current_agent_token_hash(db: Session, token_hash: str | None) -> None:
 
     if db.get_bind().dialect.name != "postgresql":
         return
+
+    current_token_hash = db.execute(
+        text(
+            "SELECT NULLIF("
+            "current_setting('app.current_agent_token_hash', true), '')"
+        )
+    ).scalar_one()
+    if (
+        token_hash is not None
+        and current_token_hash is not None
+        and current_token_hash != token_hash
+    ):
+        raise TenantContextConflictError(
+            "Agent token lookup context cannot change while a digest is set"
+        )
 
     db.execute(
         text("SELECT set_config('app.current_agent_token_hash', :token_hash, true)"),

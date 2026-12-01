@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.db.tenant_context import TenantContextConflictError
 from app.models.agents import InfrastructureAgentCredential
 from app.models.infrastructure import InfrastructureAsset
 from app.schemas.agent_ingestion import (
@@ -39,7 +40,13 @@ def get_authenticated_agent(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    credential = authenticate_agent_credential(db, credentials.credentials)
+    try:
+        credential = authenticate_agent_credential(db, credentials.credentials)
+    except TenantContextConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tenant context conflict",
+        ) from exc
     if credential is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -157,6 +164,12 @@ def ingest_metrics(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The agent batch could not be persisted",
+        ) from exc
+    except TenantContextConflictError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tenant context conflict",
         ) from exc
     except ValueError as exc:
         db.rollback()
