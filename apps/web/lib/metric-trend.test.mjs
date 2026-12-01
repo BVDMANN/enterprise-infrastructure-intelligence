@@ -27,6 +27,36 @@ test("builds a chronological numeric series from API samples without mutating in
   assert.deepEqual(input.map((item) => item.id), ["c", "a", "b"]);
 });
 
+test("spaces the time axis proportionally to elapsed time", () => {
+  const trend = buildMetricTrend([
+    sample("a", "cpu.utilization", 10, "2026-12-01T10:00:00Z"),
+    sample("b", "cpu.utilization", 20, "2026-12-01T10:01:00Z"),
+    sample("c", "cpu.utilization", 30, "2026-12-01T11:00:00Z"),
+  ]);
+
+  assert.equal(trend.status, "ready");
+  if (trend.status !== "ready") return;
+  const plotWidth = trend.width - 2 * trend.padding;
+  const expectedMiddleX = trend.padding + (1 / 60) * plotWidth;
+  assert.equal(trend.points[1].x, Number(expectedMiddleX.toFixed(2)));
+  assert.ok(trend.points[1].x < trend.padding + plotWidth / 2);
+});
+
+test("uses sample order when every timestamp is identical", () => {
+  const trend = buildMetricTrend([
+    sample("a", "cpu.utilization", 10, "2026-12-01T10:00:00Z"),
+    sample("b", "cpu.utilization", 20, "2026-12-01T10:00:00Z"),
+    sample("c", "cpu.utilization", 30, "2026-12-01T10:00:00Z"),
+  ]);
+
+  assert.equal(trend.status, "ready");
+  if (trend.status !== "ready") return;
+  assert.deepEqual(
+    trend.points.map((point) => point.x),
+    [trend.padding, trend.width / 2, trend.width - trend.padding],
+  );
+});
+
 test("refuses to compare different metric names", () => {
   const trend = buildMetricTrend([
     sample("a", "cpu.utilization", 20, "2026-12-01T10:00:00Z"),
