@@ -119,8 +119,8 @@ export function buildMetricTrend(metrics) {
 
   return {
     status: "ready",
-    metricName: [...metricNames][0],
-    unit: [...units][0],
+    metricName: Array.from(metricNames)[0],
+    unit: Array.from(units)[0],
     count: points.length,
     min,
     max,
