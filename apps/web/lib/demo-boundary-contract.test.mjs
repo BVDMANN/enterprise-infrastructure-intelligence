@@ -72,13 +72,13 @@ test("remaining demo fixtures carry an explicit simulated-data notice", () => {
 
   assert.ok(emails.length > 0, "expected demo-only email fixtures");
   assert.ok(
-    emails.every((email) => email.endsWith(".example.test")),
+    emails.every((email) => email.endsWith("@example.test")),
     "fixture email addresses must use the reserved example.test domain",
   );
 });
 
 test("frontend integration documentation preserves the demo/API boundary", () => {
-  const docs = read("../docs/frontend/API_INTEGRATION.md");
+  const docs = read("../../../docs/frontend/API_INTEGRATION.md");
 
   assert.match(docs, /apps\/web\/lib\/demo-data\.ts/);
   assert.match(docs, /valeurs fictives explicitement signalées/);
