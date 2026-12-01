@@ -1,5 +1,15 @@
 # PROJECT_STATUS.md — Enterprise Infrastructure Intelligence
 
+> **ÉTAT COURANT — 01/12/2026 (après intégration PR #119)**
+>
+> - **Main** : la convergence Phase 0 / P1-A0 a été intégrée par PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119), squash commit `522f6dd696ed8ffa875a6507deb8d5d98f63f535`. Elle apporte Node 22 dans les stages Web, ports Compose liés à `127.0.0.1`, images non-root, base Alembic `0001_pg_extensions`, classification explicite des audits et `cross-spawn@7.1.2`.
+> - **Dashboard Phase 1** : l'interface est développée sur les branches candidates, pas encore intégrée à `main`. Le dashboard lit les organisations, memberships, inventaire et événements d'audit via API authentifiée ; l'historique des métriques est persisté. Supervision temps réel, alertes et incidents restent non livrés.
+> - **Validation réelle la plus récente du dashboard** : PR [#122](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/122), HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`, run [#399](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46743554710) : 11/11 jobs réussis ; Web 71/71 tests, API 185 passed / 15 skipped, quatre images Docker, Compose smoke, PostgreSQL, Gitleaks et audits sans finding connu. Le smoke a persisté 23 métriques Linux et un événement d'audit, puis confirmé HTTP 401 après révocation du credential.
+> - **Limites de validation** : le contrat de #120/#122 est un test source-level, pas un test navigateur/DOM. Aucun déploiement preview/production n'est actuellement relié à ce dépôt ; aucun projet Vercel n'est lié. La CI ne remplace pas une recette navigateur ni une revue humaine indépendante.
+> - **Sécurité bloquante avant intégration globale** : le contrôle P1-A8 doit encore garantir que le contexte tenant est fixé par la transaction DB et qu'un SQL direct ne peut pas modifier le contexte via `set_config`. Le prototype RLS isolé n'est pas une preuve suffisante de cette garantie.
+> - **Intégration UI** : la branche agrégée `integration/p1-a1-p1-a6-ui` diverge de `main` (372 commits en avance, 1 en retard au contrôle du 01/12/2026). Ne pas la fusionner en bloc ; découper les lots, réconcilier la base et exiger une revue ciblée.
+>
+> Statuts à distinguer : développé ≠ testé en CI ≠ testé dans un navigateur ≠ intégré à main ≠ déployé ≠ prêt pour la production.
 > Dernière mise à jour : **25 novembre 2026** (revue sécurité, ports loopback et Node 22 validés par CI run #54).
 > Audit PHASE 0 : voir §10 — 81/81 fichiers vérifiés, CI verte (dernier run 4/4 jobs),
 > 4 corrections (Dockerfiles COPY + `.dockerignore` + `npm ci` + harmonisation Worker) dans la PR `audit/phase-0`.
