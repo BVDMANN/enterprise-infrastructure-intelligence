@@ -567,3 +567,17 @@ This is source/test evidence, not browser acceptance. At main HEAD the web tree 
 REST pagination returned 125 open PRs (all authored under GitHub login `BVDMANN`), 128 branches, and one non-PR open issue (#1). No distinct Ruby GitHub login or Ruby-authored commit was established. The review/comment text labelled Ruby is recorded by GitHub under `BVDMANN`; it cannot be treated as an independently attributable account.
 
 No merge, deployment, secret addition, branch deletion or permission change occurred.
+
+
+## 21. Exact-head main-baseline CI closure — 02/12/2026 09:31 UTC
+
+PR #125 current HEAD `4e852ca2822431d5c290d8a4aff9124a1c561dc0` passed exact-head run [#425](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46851491296): **7/7 jobs successful**.
+
+- API, Web lint/typecheck/build, Compose config, report-only dependency audit, Gitleaks, Docker images and Compose smoke all succeeded.
+- pip-audit: `No known vulnerabilities found`; npm audit exit code `0`, no known vulnerabilities reported.
+- Web/Docker logs still show three npm ERESOLVE peer-dependency overrides and deprecated Recharts 2.15.4.
+- Four images run non-root (API UID 999, Web UID 1000, Worker UID 999, Connector UID 999).
+- Compose smoke on **main**: DB/Redis/API/Web/Worker healthy; connector-sim exit code 0; published DB/Redis/API/Web ports on `127.0.0.1`; Alembic downgrade leaves zero version rows and re-upgrade returns the single `0001_pg_extensions` head.
+- This exact run validates the documentation PR's current main baseline. It does not validate the candidate #122 migration chain or runtime/migrator separation; main still lacks `db-bootstrap` and one-shot `migrate` services and defaults API/Worker to the `eii` bootstrap account.
+
+No local test or browser acceptance is claimed. No code, migration, grant, role, policy, secret, permission, deployment, merge or destructive operation changed.
