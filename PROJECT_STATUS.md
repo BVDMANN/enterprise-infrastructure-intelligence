@@ -428,3 +428,21 @@ The exact run's audit log explicitly reports pip-audit: **No known vulnerabiliti
 Warnings remain visible in the Web job: three npm ERESOLVE peer-dependency override warnings involving ESLint 10.15.0 and the peer's ESLint 9.39.5 expectation, plus the deprecation notice for Recharts 2.15.4 (v3 migration recommended). They are not fixed by this documentation change and are not hidden.
 
 No application code, migrations, dependency manifests, workflows, secrets, permissions, or deployment configuration changed in this validation update. No local test run or browser acceptance is claimed. PR #125 remains Draft pending independent factual/technical review; no merge or deployment is requested.
+
+
+## 16. Exact-head CI validation for documentation PR #125 — 02/12/2026 06:09 UTC
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125) remains open and Draft. Exact HEAD before this checkpoint: `c31ebdec1513d3fe6b2010fc1891b30b7e3114d9`, 7 commits ahead / 0 behind `main` at `d949c845704e5b56654eb6228d9729d02866715c`.
+
+GitHub Actions run [#410](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46814282037) completed **success, 7/7 jobs** on that exact HEAD:
+- API lint / format / tests — success (5 tests passed in the API job).
+- Web tests / lint / typecheck / production build — success.
+- Compose configuration and loopback-port assertions — success.
+- Dependency audit (report-only) — success; its log explicitly says pip-audit found no known vulnerabilities and npm audit exited 0 with no known vulnerabilities reported.
+- Gitleaks — success.
+- Four Docker images built; non-root checks — success.
+- Compose smoke — success: DB, Redis, API, Web and Worker healthy; API health endpoint passed; Alembic downgrade produced zero version rows followed by a successful upgrade; connector simulation exit code 0; DB/Redis/API/Web host ports shown on 127.0.0.1.
+
+The earlier in-progress runner state and `404 BlobNotFound` log-fetch response are superseded by the completed job records; no root cause is inferred. Visible warnings remain: npm ERESOLVE peer-dependency overrides, deprecated Recharts 2.15.4, and Node deprecation notices for `punycode` and `url.parse()`. They are not hidden or claimed fixed.
+
+This is documentation-branch CI only. No application code, migrations, grants, secrets, permissions, deployment or merge changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending independent factual/technical review.
