@@ -76,3 +76,17 @@ The API helper sets these values with `set_config(..., true)`, but the runtime d
 Before changing grants, produce a reviewed table/column/operation matrix for the exact API call paths and migration owner, then implement the DB-authenticated tenant context and adapt sensitive lookups. The target should be explicit per-table/per-operation privileges, no blanket runtime default DML, no runtime DDL, no runtime access to migration metadata, and a separate Worker role only if a real Worker persistence task is introduced.
 
 **No grants, roles, default privileges, RLS policies, secrets or runtime code were changed for this inventory.** This document is a source review to support an explicit owner decision; it is not authorization to alter PostgreSQL permissions.
+
+
+## Main branch baseline distinction (critical)
+
+This inventory describes the **candidate PR #122 tree only**, exact HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`. The role separation described above is not present on current `main`.
+
+At main HEAD `d949c845704e5b56654eb6228d9729d02866715c`, `docker-compose.yml`:
+- defines the Postgres service with `POSTGRES_USER` defaulting to `eii`;
+- builds the API and Worker `DATABASE_URL` from the same `${POSTGRES_USER:-eii}`;
+- has no `db-bootstrap` service and no one-shot `migrate` service.
+
+Thus, with the default environment, API and Worker use the bootstrap Postgres user on `main`. The `eii_runtime` / `eii_migrator` split exists on candidate #122 only and is **not integrated into main**. The DML table below is not evidence that the current main runtime has the candidate's restricted role; main's bootstrap-user connection path remains a Phase 0 / security release blocker.
+
+No Compose, role, grant, default privilege, RLS policy, secret or application code was changed by this correction. The source inventory remains a review artifact only.
