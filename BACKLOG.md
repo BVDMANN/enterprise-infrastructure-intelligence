@@ -218,3 +218,8 @@ Candidate #122 has API-backed dashboard, organisations, users/roles, infrastruct
 ### Governance observation
 
 GitHub reports main as unprotected with no required status checks. Do not change branch protection without explicit owner approval; record it as a release-governance decision.
+
+
+### Main-baseline exact-head CI — PR #125 HEAD 4e852ca
+
+Run [#425](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46851491296) completed **7/7 success** on exact HEAD `4e852ca2822431d5c290d8a4aff9124a1c561dc0`. API, Web, Compose config, report-only audits, Gitleaks, Docker and Compose smoke passed. pip-audit is clean; npm audit exits 0/no known findings. Three ERESOLVE peer overrides and Recharts 2.15.4 deprecation remain visible. The main-baseline smoke verifies loopback ports and only the `0001_pg_extensions` migration head; it does not add the candidate #122 runtime/migrator separation.
