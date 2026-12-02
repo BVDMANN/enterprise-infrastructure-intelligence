@@ -16,32 +16,50 @@ ADR-0007 remains a partial RLS rollout, not a complete database trust boundary. 
 
 The integration baseline for the next implementation is the exact PR #122 tree above because it contains the linear application migration chain through `0012_metric_source`. PR #112 and #124 are separate, divergent branches. Their useful helper invariants may be ported deliberately, but those branches must not be merged or cherry-picked wholesale into the #122 line.
 
-### Relationship to the earlier test-only ADR-0009 prototype
+### Relationship to the earlier test-only ADR-0009 prototype chain
 
-PR #84 (and its rotation follow-up #85) already carries a document named
-`ADR-0009-trusted-postgres-tenant-context.md`. That earlier record describes
-a **CI-only prototype**: HMAC-derived advisory-lock markers, transaction/savepoint
-semantics, and serialization of a test key rotation. It does not implement the
-authenticated tenant/agent claim verifier in the real application, does not
-change production RLS policies, and is not integrated with the SQLAlchemy
-request lifecycle.
+The earlier P1-A8 prototype chain carries a file named
+`ADR-0009-trusted-postgres-tenant-context.md`. It is a **CI-only fixture
+prototype**, not the production authenticated tenant/agent claim verifier.
+Its PRs cover distinct test increments:
 
-The prototype evidence is useful and must not be discarded:
+- #75: session-validated context and private HMAC key in an isolated schema.
+- #76: inactive membership, disabled/deleted user and deleted organization.
+- #77: runtime role membership, direct verifier EXECUTE and key-table privilege denials.
+- #78 and #83: one trusted context per transaction, A→B/A→B→A, contention and advisory-lock marker semantics.
+- #84: HMAC-derived marker, savepoint RELEASE/ROLLBACK behavior and non-blocking advisory-lock contention.
+- #85: two-connection serialization of test-key rotation.
+- #86: strict READ ONLY failure contract (SQLSTATE 25006).
+- #94: context-first/revoke-first membership/session/organization/user row-lock behavior.
+- #95: REPEATABLE READ revocation/snapshot behavior (SQLSTATE 40001).
 
-- PR #84 exact-head run [#324](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46234489455)
-  passed 10/10 jobs, including the isolated PostgreSQL savepoint cases.
-- PR #85 exact-head run [#326](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46268165225)
-  passed 10/10 jobs, including the two-connection key-rotation serialization case.
-- Both PRs remain Draft and have no formal independent PostgreSQL review recorded.
-- Their branches are not safe integration bases: #84 is 132 ahead / 73 behind
-  exact #122, and #85 is 135 ahead / 73 behind, with a shared older merge base.
+The exact-head runs recorded on those PRs passed 10/10 jobs:
+[#303](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46157321223),
+[#304](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46162347462),
+[#305](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46166479988),
+[#306](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46177181935),
+[#318](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46226727517),
+[#324](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46234489455),
+[#326](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46268165225),
+[#327](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46281340506),
+[#341](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46318097591),
+and [#342](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46324055922).
+No formal independent PostgreSQL review submission is recorded on these PRs.
+
+These results are useful test evidence, but none of these PRs integrates the
+trust boundary into the real API authentication flow, production SQLAlchemy
+transaction lifecycle, application RLS policies or runtime grants. Their
+branches are not safe integration bases: #84 is 132 ahead / 73 behind exact
+#122; #85 is 135/73; #86 is 137/73; #94 is 141/73; and #95 is 143/73, all
+with the same older merge base. Do not merge or cherry-pick the divergent
+chain wholesale.
 
 This ADR is the current design record for the integrated authenticated
 HMAC context. On convergence, it **supersedes** the earlier prototype-only
 ADR-0009; the two documents must not be merged as separate decisions with the
-same ADR number. Reuse the #84/#85 savepoint and rotation findings as test
-evidence, but do not merge or cherry-pick those divergent branch chains
-wholesale.
+same ADR number. Reuse the prototype's positive/negative, savepoint, rotation,
+READ ONLY and revocation scenarios as acceptance evidence, then implement
+them against the real application tables and runtime role on exact #122.
 
 ## 2. Threat model and security boundary
 
