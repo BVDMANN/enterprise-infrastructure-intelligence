@@ -384,3 +384,28 @@ fusionner dans `main`). Rapport complet :
 - Aucun endpoint métier, table d'organisation, mécanisme d'authentification ou secret réel n'a été ajouté.
 
 **Statut :** PR #4 est ouverte, non-draft et non fusionnée (état GitHub vérifié). Elle est prête pour revue. Prochain sous-lot prévu : P1-A1 organisations, utilisateurs et memberships, avec contraintes d'unicité et tests négatifs avant toute route métier.
+
+
+## 14. P1-A8 prototype evidence and production integration boundary — 02/12/2026
+
+A wider branch/PR audit found an existing **test-only PostgreSQL prototype chain** that must be distinguished from the production tenant-context implementation:
+
+| PR | Branch HEAD | Scope | Exact-head CI |
+|---|---|---|---|
+| [#84](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/84) | `d297694bf83ff266374c8b307cca0c61a2ef3ff0` | HMAC-derived advisory transaction marker, savepoint RELEASE/ROLLBACK semantics; test fixture + ADR-0009 | [#324](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46234489455), 10/10 |
+| [#85](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/85) | `aaa0f6967c7cfd66953a68fb497f8e21c38dd2b4` | Serialize context-key rotation with a transaction-held row lock; test fixture + ADR-0009 | [#326](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46268165225), 10/10 |
+| [#86](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/86) | `cdf88fb5ed584407bdc06d284620ec6d4dec4605` | Explicit PostgreSQL READ ONLY failure contract (SQLSTATE 25006); test fixture + ADR-0009 | [#327](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46281340506), 10/10 |
+| [#94](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/94) | `8c89eaeadc53d6b99e10ef3729041b784eeea9b7` | Serialize context validation against session/org/user/membership revocation; test fixture + ADR-0009 | [#341](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46318097591), 10/10 |
+| [#95](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/95) | `a1c71dfd28a7e63e7438ad0b7cba3654462048e1` | REPEATABLE READ snapshot/revocation contract; test fixture + ADR-0009 | [#342](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46324055922), 10/10 |
+
+All five PRs were verified Draft/open/unmerged. No formal review submission is recorded on #84, #85, #86, #94 or #95. Their changes exercise the isolated PostgreSQL fixture and document ADR-0009; they do **not** install the authenticated context into production migrations/RLS policies, the SQLAlchemy transaction manager, or runtime grants. Their green CI is evidence for the prototype tests only.
+
+The prototype chain is not a small port onto the API-backed integration candidate: comparisons against #122's exact HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7` show #84 at 132 commits ahead / 73 behind, #94 at 141 ahead / 73 behind, and #95 at 143 ahead / 73 behind. Do not merge or cherry-pick the chain wholesale.
+
+Production-side helper work remains separate:
+- [#112](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/112) provides a transaction-level Python helper guard, but its recorded independent review identifies direct SQL `set_config` as a tenant-isolation bypass and broad runtime grants as a separate issue.
+- [#124](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/124), HEAD `f177eb77446f2c3bd7071886920d110b639f4b23`, passed exact-head CI [#405](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46760462209), 11/11. It adds agent lookup digest immutability, HTTP 409 mapping and the patched `cross-spawn@7.1.2` lockfile entry. It still does not prevent arbitrary runtime SQL from changing GUCs.
+
+**Current security status:** P1-A8 remains blocked for production tenant isolation. The HMAC/marker direction is a prototype/design input, not a deployed trust boundary. ADR-0009 has already been updated on the #84–#95 prototype chain; the next deliverable is an atomic production integration based on #122's exact application/migration baseline, including DB functions and policies, transaction-bound API context, minimal grants, key provisioning/rotation, and negative tests on real application tables under the runtime role.
+
+Attribution is limited to GitHub records: the commits and comments on these PRs are recorded under `BVDMANN`. Text signed “Ruby” or published “for Ruby” does not establish a separate GitHub login; no distinct Ruby account is verified in these records.
