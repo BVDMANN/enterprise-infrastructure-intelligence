@@ -170,3 +170,11 @@ PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull
 Visible warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus ESLint 9.39.5, and deprecated Recharts 2.15.4. No remediation is claimed.
 
 This exact-head result does not validate subsequent documentation commits. The P1-A8 DB trust-boundary and broad runtime DML/default-privilege gap remain open; no database grant, role, policy, secret or deployment was changed. No local tests or browser acceptance are claimed. Keep PR #125 Draft pending the fresh exact-head CI run and independent review.
+
+
+## Phase 0 / P1-A8 checkpoint — 02/12/2026 07:07 UTC
+
+- PR #125 exact pre-checkpoint HEAD `b4c3cf97ff1477cf870359013dcee9d9520bd05e` passed run [#414](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829815111), 7/7 jobs. pip-audit reported no known vulnerabilities; npm audit exit code 0 reported no known vulnerabilities. Compose smoke reported DB/Redis/API/Web/Worker healthy, published ports on `127.0.0.1`, Alembic at `0001_pg_extensions`, connector simulation exit code 0. ESLint peer-dependency ERESOLVE warnings and Recharts 2.15.4 deprecation remain visible.
+- Draft PR [#126](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/126) adds the P1-A8 runtime DML source inventory, one file / 78 lines, on exact PR #122 base `a733c1d`. Commit `b9b04ed4dbecb6ae4ee55c52064d216119eb1555` is authored/committed by `BVDMANN`; exact-head run [#413](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829712440) passed 11/11 jobs. The inventory is not an approved grant matrix and no permissions were changed.
+- **Critical baseline correction:** main `d949c845` still uses `${POSTGRES_USER:-eii}` for API/Worker DB URLs and has no `db-bootstrap` or `migrate` service. The `eii_runtime` / `eii_migrator` split exists only on candidate #122, not main. This remains a Phase 0 / security release blocker even though loopback port bindings and Node 22 are on main.
+- No local tests or browser acceptance claimed. No grants, roles, secrets, permissions, deployment or destructive changes.
