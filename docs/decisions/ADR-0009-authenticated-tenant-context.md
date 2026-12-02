@@ -16,6 +16,33 @@ ADR-0007 remains a partial RLS rollout, not a complete database trust boundary. 
 
 The integration baseline for the next implementation is the exact PR #122 tree above because it contains the linear application migration chain through `0012_metric_source`. PR #112 and #124 are separate, divergent branches. Their useful helper invariants may be ported deliberately, but those branches must not be merged or cherry-picked wholesale into the #122 line.
 
+### Relationship to the earlier test-only ADR-0009 prototype
+
+PR #84 (and its rotation follow-up #85) already carries a document named
+`ADR-0009-trusted-postgres-tenant-context.md`. That earlier record describes
+a **CI-only prototype**: HMAC-derived advisory-lock markers, transaction/savepoint
+semantics, and serialization of a test key rotation. It does not implement the
+authenticated tenant/agent claim verifier in the real application, does not
+change production RLS policies, and is not integrated with the SQLAlchemy
+request lifecycle.
+
+The prototype evidence is useful and must not be discarded:
+
+- PR #84 exact-head run [#324](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46234489455)
+  passed 10/10 jobs, including the isolated PostgreSQL savepoint cases.
+- PR #85 exact-head run [#326](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46268165225)
+  passed 10/10 jobs, including the two-connection key-rotation serialization case.
+- Both PRs remain Draft and have no formal independent PostgreSQL review recorded.
+- Their branches are not safe integration bases: #84 is 132 ahead / 73 behind
+  exact #122, and #85 is 135 ahead / 73 behind, with a shared older merge base.
+
+This ADR is the current design record for the integrated authenticated
+HMAC context. On convergence, it **supersedes** the earlier prototype-only
+ADR-0009; the two documents must not be merged as separate decisions with the
+same ADR number. Reuse the #84/#85 savepoint and rotation findings as test
+evidence, but do not merge or cherry-pick those divergent branch chains
+wholesale.
+
 ## 2. Threat model and security boundary
 
 ### In scope
