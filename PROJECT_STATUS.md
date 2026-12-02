@@ -462,3 +462,20 @@ The exact pre-checkpoint HEAD `b57a9978f974a1222171c29a72843f7b89309b39` was val
 The Web job still emits three npm ERESOLVE peer-dependency override warnings (ESLint 10.15.0 versus peer expectation ESLint 9.39.5) and the deprecation warning for Recharts 2.15.4. These remain unresolved and visible. The earlier Node `punycode` / `url.parse()` notices were present in prior runs; this checkpoint does not claim they are fixed.
 
 This validates only the exact documentation HEAD `b57a997`, not the documentation commits added after this checkpoint. No application code, migration, workflow, dependency, grant, role, secret, permission, deployment, or destructive operation changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending a fresh exact-head CI run and independent factual/technical review; no merge or deployment is requested.
+
+
+## 18. Exact-head CI validation for documentation PR #125 — 02/12/2026 07:04 UTC
+
+The exact HEAD `5bc17b7a6660e3c3840efbafda722492666497e8` was validated by GitHub Actions run [#412](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829382492): **completed successfully, 7/7 jobs**.
+
+- API lint/tests — success.
+- Web tests/lint/typecheck/production build — success.
+- Compose configuration — success.
+- Dependency audit (report-only) — success; exact log: pip-audit `No known vulnerabilities found`; npm audit exit code `0`, `No known vulnerabilities were reported`.
+- Gitleaks — success.
+- Docker images build — success.
+- Compose smoke — success. The log shows DB, Redis, API, Web and Worker healthy; published DB/Redis/API/Web ports on `127.0.0.1`; Alembic expected/actual revision `0001_pg_extensions`; connector simulation exit code `0`.
+
+Visible Web warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus the peer expectation ESLint 9.39.5, and deprecated Recharts 2.15.4. No remediation is claimed.
+
+This validates the exact pre-checkpoint HEAD `5bc17b7`, not the documentation commits added after this checkpoint. No application code, migrations, workflow, dependency, grant, role, secret, permission, deployment, or destructive operation changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending fresh exact-head CI and independent factual/technical review; no merge or deployment is requested.
