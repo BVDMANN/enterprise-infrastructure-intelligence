@@ -591,3 +591,77 @@ def test_agent_token_lookup_context_is_immutable_until_cleared() -> None:
                 )
     finally:
         runtime_engine.dispose()
+
+def test_tenant_context_rollback_savepoint_and_pool_reuse() -> None:
+    """A rejected context switch must not poison rollback, savepoints or pool reuse."""
+    runtime_url = os.environ.get("DATABASE_URL")
+    assert runtime_url, "DATABASE_URL must use the non-superuser runtime role."
+
+    runtime_role = os.getenv("EII_RUNTIME_ROLE", "eii_runtime")
+    runtime_engine = create_engine(
+        runtime_url,
+        pool_size=1,
+        max_overflow=0,
+        pool_pre_ping=True,
+    )
+    organization_a = uuid4()
+    organization_b = uuid4()
+    user_a = uuid4()
+    user_b = uuid4()
+
+    context_query = text(
+        "SELECT "
+        "NULLIF(current_setting('app.current_organization_id', true), ''), "
+        "NULLIF(current_setting('app.current_user_id', true), '')"
+    )
+
+    try:
+        with Session(runtime_engine) as db:
+            db.begin()
+            backend_pid = db.scalar(text("SELECT pg_backend_pid()"))
+            assert db.scalar(text("SELECT current_user")) == runtime_role
+
+            set_current_organization(db, organization_a, user_a)
+
+            # A rejected switch inside a savepoint must leave the parent
+            # transaction's established tenant/actor context untouched.
+            savepoint = db.begin_nested()
+            with pytest.raises(TenantContextConflictError):
+                set_current_organization(db, organization_b, user_b)
+            savepoint.rollback()
+            assert db.execute(context_query).one() == (
+                str(organization_a),
+                str(user_a),
+            )
+
+            # Simulate the request aborting after the conflict. Rolling back
+            # the full transaction must clear both transaction-local GUCs.
+            with pytest.raises(TenantContextConflictError):
+                set_current_organization(db, organization_b, user_b)
+            db.rollback()
+
+            db.begin()
+            assert db.execute(context_query).one() == (None, None)
+            set_current_organization(db, organization_b, user_b)
+            assert db.execute(context_query).one() == (
+                str(organization_b),
+                str(user_b),
+            )
+            db.commit()
+
+        # The pool has exactly one slot and no concurrent checkout. Matching
+        # backend PIDs proves this new Session reused the same PostgreSQL
+        # connection after the previous Session was closed.
+        with Session(runtime_engine) as pooled_db:
+            with pooled_db.begin():
+                assert pooled_db.scalar(text("SELECT current_user")) == runtime_role
+                assert pooled_db.scalar(text("SELECT pg_backend_pid()")) == backend_pid
+                assert pooled_db.execute(context_query).one() == (None, None)
+
+                set_current_organization(pooled_db, organization_a, user_a)
+                assert pooled_db.execute(context_query).one() == (
+                    str(organization_a),
+                    str(user_a),
+                )
+    finally:
+        runtime_engine.dispose()
