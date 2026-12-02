@@ -161,3 +161,12 @@ PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull
 Visible warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus the ESLint 9.39.5 peer expectation, and deprecated Recharts 2.15.4. No remediation is claimed.
 
 This exact-head result does not validate subsequent documentation commits. The P1-A8 DB trust-boundary and broad runtime DML/default-privilege gap remain open; no database grant, role, policy, secret or deployment was changed. No local tests or browser acceptance are claimed. Keep PR #125 Draft pending the fresh exact-head CI run and independent review.
+
+
+## P1-A8 / documentation CI checkpoint — 02/12/2026 07:04 UTC
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125), exact HEAD `5bc17b7a6660e3c3840efbafda722492666497e8`, has completed exact-head GitHub Actions run [#412](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829382492): **7/7 jobs successful**. API, Web (tests/lint/typecheck/build), Compose config, report-only dependency audit, Gitleaks, Docker image build and Compose smoke all succeeded. The audit log explicitly reports pip-audit with no known vulnerabilities and npm audit exit code 0 with no known vulnerabilities reported. The smoke log confirms DB, Redis, API, Web and Worker healthy, all four published host ports on `127.0.0.1`, Alembic at `0001_pg_extensions`, and connector simulation exit code 0.
+
+Visible warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus ESLint 9.39.5, and deprecated Recharts 2.15.4. No remediation is claimed.
+
+This exact-head result does not validate subsequent documentation commits. The P1-A8 DB trust-boundary and broad runtime DML/default-privilege gap remain open; no database grant, role, policy, secret or deployment was changed. No local tests or browser acceptance are claimed. Keep PR #125 Draft pending the fresh exact-head CI run and independent review.
