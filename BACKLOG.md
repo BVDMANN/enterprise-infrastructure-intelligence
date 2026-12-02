@@ -143,7 +143,7 @@ These refs share an old merge base and broad application diffs. They are not orp
 - Compose API and Worker both use `eii_runtime`; the migration one-shot uses `eii_migrator`; the bootstrap administrator is separate. The inspected Compose API/Worker services do not use the bootstrap superuser.
 - `infrastructure/postgres/bootstrap-roles.sql` nevertheless grants runtime SELECT/INSERT/UPDATE/DELETE on all public tables and repeats broad DML grants through default privileges. This remains a major least-privilege gap, especially for identity tables not covered by RLS.
 - `apps/api/app/db/session.py` has no central tenant-context transaction wrapper. The application policies still trust caller-settable transaction-local GUCs, so direct SQL `set_config` remains a cross-tenant bypass on the RLS-protected tables.
-- The Worker shares the runtime DB role; its task-level tenant context and DML must be included in the same inventory and tests.
+- The Worker shares the candidate runtime DB role, but the inspected task source currently contains only `eii.healthcheck` and performs no database DML. Any future persistence task must justify its own table/operation needs; do not infer Worker DML from the shared role.
 - ADR-0007's statement that the API uses the bootstrap `eii` account is stale relative to the Compose configuration inspected at #122 and must be reconciled in the production integration documentation.
 
 No runtime grant, database role, secret, policy, or deployment was changed as part of this documentation correction. Any sensitive grant change requires explicit owner approval after the API/Worker table-by-table DML inventory.
@@ -178,3 +178,14 @@ This exact-head result does not validate subsequent documentation commits. The P
 - Draft PR [#126](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/126) adds the P1-A8 runtime DML source inventory, one file / 78 lines, on exact PR #122 base `a733c1d`. Commit `b9b04ed4dbecb6ae4ee55c52064d216119eb1555` is authored/committed by `BVDMANN`; exact-head run [#413](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829712440) passed 11/11 jobs. The inventory is not an approved grant matrix and no permissions were changed.
 - **Critical baseline correction:** main `d949c845` still uses `${POSTGRES_USER:-eii}` for API/Worker DB URLs and has no `db-bootstrap` or `migrate` service. The `eii_runtime` / `eii_migrator` split exists only on candidate #122, not main. This remains a Phase 0 / security release blocker even though loopback port bindings and Node 22 are on main.
 - No local tests or browser acceptance claimed. No grants, roles, secrets, permissions, deployment or destructive changes.
+
+
+## Exact-head CI closure — 02/12/2026 07:53 UTC
+
+- PR #125 HEAD `a363dff2505832b4503526e7676a226b475469d4`: run [#416](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46830187552), **7/7 success**. API, Web, Compose, report-only audits, Gitleaks, Docker images and Compose smoke passed. Logs explicitly report pip-audit clean, npm audit exit 0/no known findings, services healthy, connector simulation exit 0 and published ports on `127.0.0.1`.
+- PR #126 HEAD `0141a474f48d1e92625d11eb53983a6fba525c23`: run [#417](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46830214476), **11/11 success**, including PostgreSQL membership concurrency, first-admin bootstrap, isolated RLS prototype, Linux agent, API, Web, Docker, Compose, Gitleaks and report-only audits. Logs explicitly report pip-audit clean and npm audit exit 0/no known findings.
+- Web install warnings remain unresolved and visible: three npm ERESOLVE peer-dependency overrides and deprecated Recharts 2.15.4. Do not treat successful CI as remediation.
+- PR #126 remains Draft pending independent review of the source DML inventory. Its review list is empty; the #112 review text signed Ruby is recorded by GitHub as `BVDMANN`, not a separate Ruby account.
+- Main remains at `d949c845704e5b56654eb6228d9729d02866715c`; runtime/migrator separation is candidate-only and not integrated into main. No grants, roles, RLS policies or secrets changed.
+
+**Next acceptance:** independently review the inventory, then implement the DB-side authenticated tenant boundary and least-privilege runtime only after explicit owner approval for sensitive grants. Require real-table forged-GUC negative tests, valid user/agent flows, rollback/savepoint/pool tests, key rotation/revocation cases, migration upgrade/downgrade/re-upgrade and exact-head green CI.
