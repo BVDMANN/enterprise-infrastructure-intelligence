@@ -479,3 +479,24 @@ The exact HEAD `5bc17b7a6660e3c3840efbafda722492666497e8` was validated by GitHu
 Visible Web warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus the peer expectation ESLint 9.39.5, and deprecated Recharts 2.15.4. No remediation is claimed.
 
 This validates the exact pre-checkpoint HEAD `5bc17b7`, not the documentation commits added after this checkpoint. No application code, migrations, workflow, dependency, grant, role, secret, permission, deployment, or destructive operation changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending fresh exact-head CI and independent factual/technical review; no merge or deployment is requested.
+
+
+## 19. Exact-head CI and main-vs-candidate runtime-role correction — 02/12/2026 07:07 UTC
+
+### PR #125 exact-head CI
+
+The exact HEAD `b4c3cf97ff1477cf870359013dcee9d9520bd05e` passed GitHub Actions run [#414](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829815111): **7/7 jobs successful** (API, Web tests/lint/typecheck/build, Compose config, report-only dependency audit, Gitleaks, Docker image build, Compose smoke).
+
+The exact audit log reports pip-audit `No known vulnerabilities found` and npm audit exit code `0` / `No known vulnerabilities were reported`. Compose smoke reports DB, Redis, API, Web and Worker healthy; published DB/Redis/API/Web ports on `127.0.0.1`; Alembic expected/actual revision `0001_pg_extensions`; connector simulation exit code `0`. Visible warnings remain: three ESLint peer-dependency ERESOLVE overrides (peer expectation ESLint 9.39.5) and deprecated Recharts 2.15.4.
+
+### P1-A8 source DML inventory
+
+Draft PR [#126](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/126) adds `docs/security/P1-A8_RUNTIME_DML_INVENTORY.md` on top of exact #122 candidate HEAD `a733c1d`. Commit `b9b04ed4dbecb6ae4ee55c52064d216119eb1555`, author/committer `BVDMANN`, one file / 78 lines, 1 ahead / 0 behind the parent. Its exact-head run [#413](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829712440) completed **11/11 jobs successful**. It is a source inventory only; no local tests or DB grant changes are claimed.
+
+### Critical main-vs-candidate correction
+
+Direct inspection confirms runtime/migrator separation is **not integrated into main**. At main HEAD `d949c845704e5b56654eb6228d9729d02866715c`, `docker-compose.yml` builds API and Worker `DATABASE_URL` from `${POSTGRES_USER:-eii}`; the Postgres service also defaults `POSTGRES_USER` to `eii`. Main has no `db-bootstrap` or one-shot `migrate` service. Under the default configuration, API and Worker therefore connect using the bootstrap Postgres user. The separate `eii_runtime` / `eii_migrator` roles exist only on candidate PR #122 at `a733c1d`, not on main.
+
+This is a Phase 0 / security release blocker. The loopback port bindings and Node 22 application image are present on main, but the runtime/migrator role separation is not. Do not treat #122 candidate evidence as proof of the current main configuration.
+
+No Compose file, role, grant, default privilege, RLS policy, secret, application code, deployment or data was changed for this finding. Owner approval is still required before sensitive permission changes. PR #125's new documentation commits do not inherit run #414 validation; a fresh exact-head run is required.
