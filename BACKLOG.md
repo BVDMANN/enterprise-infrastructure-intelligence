@@ -195,7 +195,7 @@ This exact-head result does not validate subsequent documentation commits. The P
 
 ### Design now recorded
 
-Draft [PR #128 / ADR-0009](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/128) documents the HMAC-SHA-256 authenticated tenant/agent context design on exact candidate #122 HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`. Current PR HEAD is `db2aac729be12f806dd6befc0f6a3580233134da`, 4 ahead / 0 behind. The PR is documentation-only; run #422 is 9/11 with Docker and Compose still running. No implementation or production-security approval is implied.
+Draft [PR #128 / ADR-0009](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/128) documents the HMAC-SHA-256 authenticated tenant/agent context design on exact candidate #122 HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`. Current PR HEAD is `db2aac729be12f806dd6befc0f6a3580233134da`, 4 ahead / 0 behind. Exact-head run [#422](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46850751977) completed 11/11 successfully; API 185 passed / 15 skipped, Docker non-root images, Compose migrations through `0012_metric_source`, Linux collector E2E with 21 persisted metrics, audit and credential-revocation HTTP 401 all passed. pip-audit is clean and npm audit exits 0; ERESOLVE peer warnings and deprecated Recharts 2.15.4 remain visible. The PR is documentation-only; no implementation or production-security approval is implied.
 
 The older #84/#85 ADR-0009 describes an isolated advisory-lock prototype, not the application trust boundary. Reuse its passing savepoint and key-rotation test findings (#324/#326), but do not merge its divergent branch chain or retain two ADR-0009 decisions.
 
