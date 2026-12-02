@@ -147,3 +147,8 @@ These refs share an old merge base and broad application diffs. They are not orp
 - ADR-0007's statement that the API uses the bootstrap `eii` account is stale relative to the Compose configuration inspected at #122 and must be reconciled in the production integration documentation.
 
 No runtime grant, database role, secret, policy, or deployment was changed as part of this documentation correction. Any sensitive grant change requires explicit owner approval after the API/Worker table-by-table DML inventory.
+
+
+## P1-A8 / documentation CI checkpoint — 02/12/2026 04:13 UTC
+
+The current documentation PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125), exact HEAD `3b04ccf3aa0897c4b26140b26c7bae3b17d339ad`, has completed exact-head GitHub Actions run [#409](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46807996875): **7/7 jobs successful** (API, Web, Compose config, report-only dependency audit, Gitleaks, Docker images, Compose smoke). The audit logs explicitly show pip-audit with no known vulnerabilities and npm audit exit 0 with no known vulnerabilities. Visible ESLint peer-dependency ERESOLVE warnings and the Recharts 2.15.4 deprecation warning remain unresolved. This is documentation-branch validation only; it does not change the P1-A8 production DB-bound blocker or validate a browser deployment.
