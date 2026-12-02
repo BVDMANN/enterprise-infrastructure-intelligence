@@ -31,7 +31,17 @@ test("Vercel build fails closed when the API origin is missing", () => {
 });
 
 test("Vercel build rejects non-HTTPS and loopback API origins", () => {
-  for (const origin of ["http://api.example.test", "https://localhost:8000"]) {
+  const origins = [
+    "http://api.example.test",
+    "https://localhost:8000",
+    "https://localhost.",
+    "https://preview.localhost",
+    "https://127.0.0.2",
+    "https://[::1]",
+    "https://[::ffff:127.0.0.1]",
+  ];
+
+  for (const origin of origins) {
     const result = loadConfig({ VERCEL: "1", EII_API_ORIGIN: origin });
     assert.notEqual(result.status, 0, origin);
     assert.match(result.stderr, /EII_API_ORIGIN must be an HTTPS origin/);
