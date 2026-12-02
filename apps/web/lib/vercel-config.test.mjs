@@ -12,10 +12,12 @@ function loadConfig(overrides = {}) {
       rewrites: await config.rewrites(),
     }));
   `;
-  const env = { ...process.env, ...overrides };
-  if (!("VERCEL" in overrides)) {
-    env.VERCEL = "0";
+  const env = { ...process.env };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) delete env[key];
+    else env[key] = value;
   }
+  if (!("VERCEL" in overrides)) env.VERCEL = "0";
   return spawnSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf8",
     env,
@@ -60,10 +62,10 @@ test("local development retains the Docker API default without rewrites", () => 
   const result = loadConfig({
     VERCEL: "0",
     EII_API_ORIGIN: "",
-    NEXT_PUBLIC_API_URL: "",
+    NEXT_PUBLIC_API_URL: null,
   });
   assert.equal(result.status, 0, result.stderr);
   const config = JSON.parse(result.stdout);
-  assert.equal(config.env.NEXT_PUBLIC_API_URL, "");
+  assert.equal(config.env.NEXT_PUBLIC_API_URL, "http://localhost:8000");
   assert.deepEqual(config.rewrites, []);
 });
