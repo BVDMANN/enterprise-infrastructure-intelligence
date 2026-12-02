@@ -104,3 +104,21 @@ métriques fiables.
 - Les vulnérabilités Starlette/Pytest et npm restent ouvertes et suivies en report-only ; aucune mise à niveau majeure automatique n'a été appliquée.
 - Runtime des actions GitHub encore averti (checkout@v4/setup-node@v4/setup-python@v5 Node 20 forcé vers Node 24) — lot CI séparé.
 - Phase 1 : voir `PHASE1_PLAN.md`. L'implémentation métier ne démarre pas avant les critères de sécurité et la validation locale P1-01.
+
+
+## P1-A8 — evidence and production integration status (02/12/2026)
+
+| Work item | Evidence / status | Acceptance still required |
+|---|---|---|
+| HMAC transaction marker prototype | #84, run #324 10/10; test fixture + ADR-0009 only | Independent PostgreSQL review; do not treat as production RLS |
+| Key rotation serialization prototype | #85, run #326 10/10; test fixture + ADR-0009 only | Review lock duration, read-only contract and pool behavior |
+| READ ONLY contract | #86, run #327 10/10; SQLSTATE 25006 asserted | Integrate a documented API behavior if strict read-only requests are supported |
+| Revocation serialization | #94, run #341 10/10; test fixture + ADR-0009 only | Review lock ordering/deadlocks and supported isolation levels |
+| REPEATABLE READ snapshot behavior | #95, run #342 10/10; test fixture + ADR-0009 only | Keep fail-closed 40001 behavior and require a fresh transaction |
+| Production DB-bound tenant context | **BLOCKED — not implemented** | Atomic DB functions/policies + SQLAlchemy transaction lifecycle + minimal grants + key provisioning/rotation + real-table negative tests |
+| Helper-level guard / HTTP mapping | #112 review + #124 run #405 11/11 | Useful intermediate protection only; direct SQL `set_config` bypass remains |
+| Independent security review | No formal review recorded on #84/#85/#86/#94/#95 | Reviewer must assess PostgreSQL lock semantics, HMAC domain/key handling, grants, revocation races and pool lifecycle |
+
+**Integration rule:** the #84–#95 chain is a prototype branch family and is highly divergent from the #122 application candidate (for example #95: 143 commits ahead / 73 behind). Reuse verified findings and ADR decisions selectively; do not merge/cherry-pick the chain wholesale or ship a DB-only migration that breaks existing API routes.
+
+**Next lot:** create a separate branch from exact #122 HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7` and deliver the complete production trust boundary in one reviewable PR. Acceptance requires direct-SQL GUC forgery to yield no cross-tenant reads and rejected writes on real application/metrics tables under the non-superuser runtime role; valid user/agent flows; rollback/savepoint/pool tests; key rotation; concurrent membership/credential revocation; least-privilege grants; migration upgrade/downgrade/re-upgrade; exact-head green CI; and independent PostgreSQL/security review.
