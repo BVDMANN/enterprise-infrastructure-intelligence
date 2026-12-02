@@ -37,8 +37,12 @@ test("Vercel build rejects non-HTTPS and loopback API origins", () => {
     "https://localhost.",
     "https://preview.localhost",
     "https://127.0.0.2",
+    "https://[::]",
     "https://[::1]",
+    "https://[0:0:0:0:0:0:0:1]",
+    "https://[::127.0.0.1]",
     "https://[::ffff:127.0.0.1]",
+    "https://[::ffff:7f00:1]",
   ];
 
   for (const origin of origins) {
@@ -64,6 +68,25 @@ test("Vercel preview proxies API requests same-origin to the HTTPS API", () => {
     {
       source: "/health",
       destination: "https://api.example.test/health",
+    },
+  ]);
+});
+
+test("Vercel build accepts a non-local IPv6 API origin", () => {
+  const result = loadConfig({
+    VERCEL: "1",
+    EII_API_ORIGIN: "https://[2606:4700:4700::1111]",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const config = JSON.parse(result.stdout);
+  assert.deepEqual(config.rewrites, [
+    {
+      source: "/api/:path*",
+      destination: "https://[2606:4700:4700::1111]/api/:path*",
+    },
+    {
+      source: "/health",
+      destination: "https://[2606:4700:4700::1111]/health",
     },
   ]);
 });

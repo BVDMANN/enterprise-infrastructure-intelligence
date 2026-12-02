@@ -5,6 +5,22 @@ import { isIP } from "node:net";
 const isVercelBuild = process.env.VERCEL === "1";
 const apiOrigin = process.env.EII_API_ORIGIN;
 
+function expandIpv6Words(address) {
+  const compressionIndex = address.indexOf("::");
+  if (compressionIndex === -1) {
+    return address.split(":").map((part) => Number.parseInt(part, 16));
+  }
+
+  const left = address.slice(0, compressionIndex).split(":").filter(Boolean);
+  const right = address.slice(compressionIndex + 2).split(":").filter(Boolean);
+  const missingWords = 8 - left.length - right.length;
+  if (missingWords < 1) return [];
+
+  return [...left, ...Array(missingWords).fill("0"), ...right].map((part) =>
+    Number.parseInt(part, 16),
+  );
+}
+
 function isLoopbackHostname(hostname) {
   const normalizedHostname = hostname
     .replace(/^\[|\]$/g, "")
@@ -25,12 +41,21 @@ function isLoopbackHostname(hostname) {
   }
 
   if (ipVersion === 6) {
-    // URL.hostname retains brackets for IPv6; mapped IPv4 forms are rejected
-    // as well so alternate spellings cannot bypass the local-host guard.
-    return (
-      normalizedHostname === "::1" ||
-      normalizedHostname.startsWith("::ffff:")
-    );
+    // URL.hostname retains brackets for IPv6. Reject ::/96 (unspecified,
+    // loopback and deprecated IPv4-compatible forms) and IPv4-mapped forms.
+    // Expanding the words avoids relying on one textual spelling of the IP.
+    const words = expandIpv6Words(normalizedHostname);
+    if (words.length !== 8 || words.some((word) => !Number.isInteger(word))) {
+      return true;
+    }
+
+    const ipv4CompatibleOrUnspecified = words
+      .slice(0, 6)
+      .every((word) => word === 0);
+    const ipv4Mapped =
+      words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff;
+
+    return ipv4CompatibleOrUnspecified || ipv4Mapped;
   }
 
   return false;
