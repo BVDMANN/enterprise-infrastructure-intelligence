@@ -525,3 +525,45 @@ PR #126 has no GitHub review submission recorded at this checkpoint. The existin
 The current `main` baseline remains `d949c845704e5b56654eb6228d9729d02866715c`. Runtime/migrator separation exists in the candidate #122 tree, not in `main`; the main Compose default still connects API/Worker using the bootstrap Postgres user. Candidate #122's broad runtime grants and caller-settable GUC limitation also remain unresolved. No grant, role, default privilege, RLS policy, secret or permission was changed.
 
 Next acceptance: independent review of #126's table/column/operation inventory, then a single coherent DB-bound tenant-context implementation with transaction lifecycle, HMAC verification, least-privilege grants and real-table negative tests. Owner approval is required before any sensitive grant/default-privilege change. No merge or deployment is requested.
+
+
+## 20. ADR-0009 HMAC design, exact-head CI and demo boundary — 02/12/2026 09:26 UTC
+
+### ADR-0009 / P1-A8 design hand-off
+
+Draft PR [#128 — authenticated PostgreSQL tenant context](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/128) records the owner-selected HMAC-SHA-256 direction on the exact #122 application baseline `a733c1d92e0b88d5d27923189fbb412e6d2114c7`.
+
+- Branch: `docs/p1-a8-authenticated-tenant-context-adr-0009`.
+- Current HEAD: `db2aac729be12f806dd6befc0f6a3580233134da`; 4 commits ahead / 0 behind the exact #122 base.
+- Files: new `docs/decisions/ADR-0009-authenticated-tenant-context.md` (235 lines) and one ADR index row.
+- Commits: `70740c3`, `474148a`, `6d243f2`, `db2aac7`; GitHub author/committer for all four is `BVDMANN`.
+- The ADR specifies versioned key IDs, distinct tenant/agent HMAC domains, a protected key store, narrowly scoped PostgreSQL `SECURITY DEFINER` verifier/setter functions, SQLAlchemy transaction binding, key rotation, revocation races and mandatory negative tests on real tables.
+- It is design-only. No application code, migration, key, role, grant, default privilege, RLS policy, deployment or permission changed.
+
+The older ADR-0009 on #84/#85 is a **test-only** HMAC advisory-lock marker prototype. Its exact-head runs #324 and #326 passed 10/10, covering savepoint and key-rotation fixture cases, but neither PR has a formal independent PostgreSQL review and neither integrates the trust boundary into production SQLAlchemy/RLS. Their branches are 132 ahead / 73 behind (#84) and 135 ahead / 73 behind (#85) the exact #122 tree. PR #128 explicitly supersedes that prototype ADR for the #122 integration line; do not merge both as separate ADR-0009 decisions or merge those divergent branch chains wholesale.
+
+Run [#422](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46850751977) is running on the exact #128 HEAD: 9/11 jobs have completed successfully; Docker image build and Compose smoke are still in progress. The completed dependency-audit log explicitly reports pip-audit `No known vulnerabilities found` and npm audit exit code `0` / no known vulnerabilities reported. This is not a final green CI result yet.
+
+### Phase 0 / main baseline and historical PRs
+
+Current `main` remains `d949c845704e5b56654eb6228d9729d02866715c`. Direct source inspection confirms:
+
+- Web Dockerfile uses Node 22 in all three stages.
+- Compose publishes DB, Redis, API and Web only on `127.0.0.1`.
+- CI uses `checkout@v7.0.1`, `setup-node@v7.1.0`, `setup-python@v7.1.0`; dependency audit classification is explicit and does not use `continue-on-error` to hide tool failures.
+- **Still a release/security blocker:** main Compose defaults PostgreSQL `POSTGRES_USER` to `eii`, and API/Worker `DATABASE_URL` use that same bootstrap account. Main has no `db-bootstrap` or one-shot `migrate` service. The `eii_runtime`/`eii_migrator` separation exists only on candidate #122, not on main.
+- Main's GitHub branch metadata reports `protected=false` and no required status checks. No protection/permission change was made; this requires an owner decision.
+
+PR #2 remains a historical branch with Node 20 and no loopback bindings; PR #3 has Node 22/loopback but retains old Actions v4/v5 and `continue-on-error` audits; PR #4 is a historical P1-A0 branch with the same old workflow generation. Their comparisons with main are #2: 6 ahead / 3 behind / 8 files; #3: 34 ahead / 3 behind / 14 files; #4: 48 ahead / 3 behind / 18 files. Their historical runs #37, #59 and #117 are successful on their old SHAs and do not validate current main. Do not merge any of them wholesale.
+
+### Demo readiness — candidate versus integrated product
+
+The exact #122 candidate tree contains real React Query API-backed pages for dashboard, organisations, users/roles, infrastructure assets, audit and infrastructure metrics, plus login/invitation routes. Its `apps/web/lib/api.ts` client calls the API; `demo-boundary-contract.test.mjs` asserts that the primary pages use authenticated API query functions, do not import `demo-data.ts`, and do not silently fall back to fixtures on API errors. Remaining fixtures have an explicit French simulated-data notice and reserved `.example.test` emails.
+
+This is source/test evidence, not browser acceptance. At main HEAD the web tree contains only `apps/web/app/page.tsx` and `apps/web/lib/api.ts`; the organisations/users/infrastructure/audit/metrics routes are not integrated. No browser run or preview deployment is verified, and none was attempted.
+
+### Repository inventory and attribution
+
+REST pagination returned 125 open PRs (all authored under GitHub login `BVDMANN`), 128 branches, and one non-PR open issue (#1). No distinct Ruby GitHub login or Ruby-authored commit was established. The review/comment text labelled Ruby is recorded by GitHub under `BVDMANN`; it cannot be treated as an independently attributable account.
+
+No merge, deployment, secret addition, branch deletion or permission change occurred.
