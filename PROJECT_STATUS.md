@@ -409,3 +409,22 @@ Production-side helper work remains separate:
 **Current security status:** P1-A8 remains blocked for production tenant isolation. The HMAC/marker direction is a prototype/design input, not a deployed trust boundary. ADR-0009 has already been updated on the #84–#95 prototype chain; the next deliverable is an atomic production integration based on #122's exact application/migration baseline, including DB functions and policies, transaction-bound API context, minimal grants, key provisioning/rotation, and negative tests on real application tables under the runtime role.
 
 Attribution is limited to GitHub records: the commits and comments on these PRs are recorded under `BVDMANN`. Text signed “Ruby” or published “for Ruby” does not establish a separate GitHub login; no distinct Ruby account is verified in these records.
+
+## 15. Exact-head CI validation for documentation PR #125 — 02/12/2026 04:13 UTC
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125) remains open and Draft. Its exact current HEAD is `3b04ccf3aa0897c4b26140b26c7bae3b17d339ad` (5 commits ahead, 0 behind `main` at `d949c845704e5b56654eb6228d9729d02866715c`).
+
+GitHub Actions run [#409](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46807996875) completed **success, 7/7 jobs** on that exact HEAD:
+- API lint / tests — success.
+- Web tests / lint / typecheck / production build — success.
+- Compose configuration validation — success.
+- Dependency audit (report-only) — success.
+- Gitleaks — success.
+- Four Docker image builds — success.
+- Compose smoke / health checks — success.
+
+The exact run's audit log explicitly reports pip-audit: **No known vulnerabilities found**, and npm audit: **exit code 0, no known vulnerabilities reported**. The report-only job distinguishes findings from tooling/runtime errors; a successful job is not used as a substitute for reading those audit results.
+
+Warnings remain visible in the Web job: three npm ERESOLVE peer-dependency override warnings involving ESLint 10.15.0 and the peer's ESLint 9.39.5 expectation, plus the deprecation notice for Recharts 2.15.4 (v3 migration recommended). They are not fixed by this documentation change and are not hidden.
+
+No application code, migrations, dependency manifests, workflows, secrets, permissions, or deployment configuration changed in this validation update. No local test run or browser acceptance is claimed. PR #125 remains Draft pending independent factual/technical review; no merge or deployment is requested.
