@@ -1,7 +1,40 @@
+import { isIP } from "node:net";
+
 /** @type {import('next').NextConfig} */
 
 const isVercelBuild = process.env.VERCEL === "1";
 const apiOrigin = process.env.EII_API_ORIGIN;
+
+function isLoopbackHostname(hostname) {
+  const normalizedHostname = hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+
+  if (
+    normalizedHostname === "localhost" ||
+    normalizedHostname.endsWith(".localhost")
+  ) {
+    return true;
+  }
+
+  const ipVersion = isIP(normalizedHostname);
+  if (ipVersion === 4) {
+    // The entire 127.0.0.0/8 range is loopback, not only 127.0.0.1.
+    return Number(normalizedHostname.split(".")[0]) === 127;
+  }
+
+  if (ipVersion === 6) {
+    // URL.hostname retains brackets for IPv6; mapped IPv4 forms are rejected
+    // as well so alternate spellings cannot bypass the local-host guard.
+    return (
+      normalizedHostname === "::1" ||
+      normalizedHostname.startsWith("::ffff:")
+    );
+  }
+
+  return false;
+}
 
 if (isVercelBuild) {
   if (!apiOrigin) {
@@ -17,18 +50,15 @@ if (isVercelBuild) {
     throw new Error("EII_API_ORIGIN must be a valid HTTPS origin.");
   }
 
-  const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(
-    parsedApiOrigin.hostname,
-  );
   if (
     parsedApiOrigin.protocol !== "https:" ||
     parsedApiOrigin.origin !== apiOrigin ||
-    isLoopback ||
+    isLoopbackHostname(parsedApiOrigin.hostname) ||
     parsedApiOrigin.username ||
     parsedApiOrigin.password
   ) {
     throw new Error(
-      "EII_API_ORIGIN must be an HTTPS origin without credentials, path, query, fragment or localhost.",
+      "EII_API_ORIGIN must be an HTTPS origin on a non-local host without credentials, path, query or fragment.",
     );
   }
 }
