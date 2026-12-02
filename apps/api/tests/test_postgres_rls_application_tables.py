@@ -592,6 +592,7 @@ def test_agent_token_lookup_context_is_immutable_until_cleared() -> None:
     finally:
         runtime_engine.dispose()
 
+
 def test_tenant_context_rollback_savepoint_and_pool_reuse() -> None:
     """A rejected context switch must not poison rollback, savepoints or pool reuse."""
     runtime_url = os.environ.get("DATABASE_URL")
