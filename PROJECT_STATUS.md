@@ -500,3 +500,28 @@ Direct inspection confirms runtime/migrator separation is **not integrated into 
 This is a Phase 0 / security release blocker. The loopback port bindings and Node 22 application image are present on main, but the runtime/migrator role separation is not. Do not treat #122 candidate evidence as proof of the current main configuration.
 
 No Compose file, role, grant, default privilege, RLS policy, secret, application code, deployment or data was changed for this finding. Owner approval is still required before sensitive permission changes. PR #125's new documentation commits do not inherit run #414 validation; a fresh exact-head run is required.
+
+
+## 20. Exact-head CI closure for documentation and P1-A8 inventory — 02/12/2026 07:53 UTC
+
+### PR #125 — current documentation HEAD
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125), branch `docs/status-reconcile-2026-12-02`, was at exact HEAD `a363dff2505832b4503526e7676a226b475469d4` (14 commits ahead / 0 behind `main` at `d949c845704e5b56654eb6228d9729d02866715c`) before this checkpoint. GitHub Actions run [#416](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46830187552) completed **7/7 jobs successfully** on that exact HEAD.
+
+The retrieved job records and logs confirm API tests, Web tests/lint/typecheck/build, Compose configuration, report-only dependency audit, Gitleaks, four Docker image builds/non-root checks, and Compose smoke all succeeded. The audit log explicitly reports pip-audit `No known vulnerabilities found`; npm audit exit code `0` and `No known vulnerabilities were reported`. Compose smoke reports DB, Redis, API, Web and Worker healthy, the connector simulation exit code `0`, and published DB/Redis/API/Web host ports bound to `127.0.0.1`.
+
+The Web install log still emits three npm ERESOLVE peer-dependency override warnings and the deprecation warning for Recharts 2.15.4. These remain visible and unresolved. The audit job remains report-only; a clean result on this exact tree is not a claim that future dependency changes are automatically clean.
+
+### PR #126 — P1-A8 source inventory
+
+Draft PR [#126](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/126), branch `security/p1-a8-runtime-dml-inventory`, targets the exact candidate tree from PR #122 (`a733c1d92e0b88d5d27923189fbb412e6d2114c7`) and changes only `docs/security/P1-A8_RUNTIME_DML_INVENTORY.md`. Its current HEAD `0141a474f48d1e92625d11eb53983a6fba525c23` passed exact-head run [#417](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46830214476): **11/11 jobs successful**, including API/PostgreSQL membership concurrency, first-admin PostgreSQL bootstrap, isolated RLS evaluation prototype, Linux agent tests, Web, Compose, Docker images, report-only dependency audit and Gitleaks.
+
+The exact #417 audit log reports pip-audit `No known vulnerabilities found` and npm audit exit code `0` / no known vulnerabilities reported. Compose smoke confirms DB, Redis, API, Web and Worker healthy, connector simulation exit code `0`, and host ports on `127.0.0.1`. The same three ERESOLVE warnings and Recharts 2.15.4 deprecation warning remain visible in the Web install log.
+
+PR #126 has no GitHub review submission recorded at this checkpoint. The existing #112 review text is signed “Ruby” but GitHub records the review author as `BVDMANN`; no separate Ruby login or Ruby-authored commit is established. The inventory remains a source-level review artifact, not an approved grant matrix or runtime SQL trace.
+
+### Integration boundary and next acceptance
+
+The current `main` baseline remains `d949c845704e5b56654eb6228d9729d02866715c`. Runtime/migrator separation exists in the candidate #122 tree, not in `main`; the main Compose default still connects API/Worker using the bootstrap Postgres user. Candidate #122's broad runtime grants and caller-settable GUC limitation also remain unresolved. No grant, role, default privilege, RLS policy, secret or permission was changed.
+
+Next acceptance: independent review of #126's table/column/operation inventory, then a single coherent DB-bound tenant-context implementation with transaction lifecycle, HMAC verification, least-privilege grants and real-table negative tests. Owner approval is required before any sensitive grant/default-privilege change. No merge or deployment is requested.
