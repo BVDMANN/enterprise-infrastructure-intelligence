@@ -152,3 +152,12 @@ No runtime grant, database role, secret, policy, or deployment was changed as pa
 ## P1-A8 / documentation CI checkpoint — 02/12/2026 04:13 UTC
 
 The current documentation PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125), exact HEAD `3b04ccf3aa0897c4b26140b26c7bae3b17d339ad`, has completed exact-head GitHub Actions run [#409](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46807996875): **7/7 jobs successful** (API, Web, Compose config, report-only dependency audit, Gitleaks, Docker images, Compose smoke). The audit logs explicitly show pip-audit with no known vulnerabilities and npm audit exit 0 with no known vulnerabilities. Visible ESLint peer-dependency ERESOLVE warnings and the Recharts 2.15.4 deprecation warning remain unresolved. This is documentation-branch validation only; it does not change the P1-A8 production DB-bound blocker or validate a browser deployment.
+
+
+## P1-A8 / documentation CI checkpoint — 02/12/2026 06:13 UTC
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125), exact pre-checkpoint HEAD `b57a9978f974a1222171c29a72843f7b89309b39`, has completed exact-head GitHub Actions run [#411](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46822663911): **7/7 jobs successful**. API, Web (tests/lint/typecheck/build), Compose config, report-only dependency audit, Gitleaks, Docker image build and Compose smoke all succeeded. The audit log explicitly reports pip-audit with no known vulnerabilities and npm audit exit code 0 with no known vulnerabilities reported. The smoke log confirms DB, Redis, API, Web and Worker healthy, all four published host ports on `127.0.0.1`, Alembic upgrade to `0001_pg_extensions`, and connector simulation exit code 0.
+
+Visible warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus the ESLint 9.39.5 peer expectation, and deprecated Recharts 2.15.4. No remediation is claimed.
+
+This exact-head result does not validate subsequent documentation commits. The P1-A8 DB trust-boundary and broad runtime DML/default-privilege gap remain open; no database grant, role, policy, secret or deployment was changed. No local tests or browser acceptance are claimed. Keep PR #125 Draft pending the fresh exact-head CI run and independent review.
