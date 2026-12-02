@@ -1,6 +1,6 @@
 # ADR-0007 — PostgreSQL Row-Level Security evaluation prototype
 
-- **Status:** Accepted for partial application-table enforcement; full tenant-table rollout remains pending.
+- **Status:** Accepted for partial application-table enforcement; the authenticated DB trust boundary and full tenant-table rollout remain pending.
 - **Date:** 2026-11-27.
 - **Related:** ADR-0005, ADR-0006, P1-A1 identity, P1-A3 RBAC, P1-A5 audit trail.
 
@@ -11,11 +11,16 @@ PostgreSQL also enforces tenant consistency for memberships through a composite
 foreign key, and audit events are tenant-attributed and append-only. These controls
 do not constitute PostgreSQL Row-Level Security.
 
-A production RLS rollout cannot safely be enabled on the current development
-connection unchanged: docker-compose.yml defaults POSTGRES_USER to eii, and the
-API DATABASE_URL uses that same bootstrap account. The official PostgreSQL image
-creates POSTGRES_USER as a database superuser. Superusers bypass RLS, so adding
-policies alone would provide no isolation for that connection.
+On the historical `main` baseline at `d949c845704e5b56654eb6228d9729d02866715c`,
+`docker-compose.yml` defaults `POSTGRES_USER` to `eii` and builds both API and
+Worker `DATABASE_URL` values from that same account. The official PostgreSQL
+image creates `POSTGRES_USER` as a database superuser, which bypasses RLS.
+This statement describes that main baseline; it is not the current Compose
+configuration on candidate PR #122, which introduces separate bootstrap,
+runtime and migrator services. The candidate split is still not sufficient for
+production isolation: its runtime role retains broad DML grants/default
+privileges and the RLS policies still trust caller-settable GUCs (see the
+candidate-state section below).
 
 ## Evaluation scope
 
@@ -60,6 +65,10 @@ Before production adoption, a separate accepted ADR and implementation must:
 
 ## Phase 1 partial application rollout (2026-11-28)
 
+The following subsection is a historical snapshot of migration 0009 immediately
+after its introduction. Subsequent migrations 0010 and 0011 extend RLS coverage;
+the current candidate state is summarized separately below.
+
 Migration `0009_application_table_rls` enables and forces RLS on exactly two
 real application tables:
 
@@ -99,9 +108,73 @@ tenant isolation.
 
 ## Decision boundary
 
-Migration 0009 enables RLS only on `infrastructure_assets` and `audit_events`.
-It does not enable RLS on `organizations`, `users`, `memberships`, `roles`,
-`role_permissions` or `invitations`, and it does not change Compose credentials,
-production roles or application secrets. Full database-level tenant isolation
-remains open pending the remaining table policies, worker/collector context,
-production role review and independent security assessment.
+Migration 0009 itself enables RLS only on `infrastructure_assets` and
+`audit_events`. Migrations 0010 and 0011 subsequently add RLS to
+`infrastructure_metrics` and `infrastructure_agent_credentials`, respectively.
+The identity/session/invitation tables remain outside these RLS policies.
+This migration-level distinction must not be confused with the current
+candidate-wide table coverage or with a complete authenticated DB trust boundary.
+
+Full database-level tenant isolation remains open pending authenticated context,
+the SQLAlchemy transaction/pool integration, least-privilege runtime grants,
+worker/collector context where real persistence is introduced, and independent
+PostgreSQL/security assessment.
+
+
+## Candidate configuration and RLS state at PR #122 HEAD — 2026-12-02
+
+This section records the exact candidate tree `a733c1d92e0b88d5d27923189fbb412e6d2114c7`
+used by the current P1-A8 review. It does not describe the current `main`
+branch and does not constitute a production security approval.
+
+### Compose database roles
+
+At this candidate HEAD:
+
+- `db-bootstrap` provisions the roles; the bootstrap administrator remains the only superuser.
+- The one-shot `migrate` service receives `MIGRATION_DATABASE_URL` for `eii_migrator`.
+- The long-running API and Worker receive `DATABASE_URL` for the non-superuser `eii_runtime`; they do not receive `MIGRATION_DATABASE_URL`.
+- The current Worker task source contains only `eii.healthcheck` and performs no database DML. A future persistence task must justify its own table/operation needs rather than inheriting an assumed requirement from the shared role.
+
+This corrects the historical main-baseline statement in the Context section. On `main`
+at `d949c845704e5b56654eb6228d9729d02866715c`, the separate bootstrap/migrator
+services are absent and API/Worker still use `${POSTGRES_USER:-eii}`. The role split
+described here is candidate-only and is not integrated into `main`.
+
+### RLS coverage at candidate #122
+
+Across migrations 0009–0011, RLS is enabled and forced on four tables:
+
+1. `audit_events` and `infrastructure_assets` — migration 0009.
+2. `infrastructure_metrics` — migration 0010.
+3. `infrastructure_agent_credentials` — migration 0011.
+
+The identity/session/invitation tables (`organizations`, `users`, `memberships`,
+`roles`, `permissions`, `role_permissions`, `auth_sessions` and
+`invitations`) are not protected by these application RLS policies.
+
+### Remaining security limitations
+
+The candidate bootstrap script grants `eii_runtime` SELECT/INSERT/UPDATE/DELETE
+on all existing public tables and repeats broad DML through default privileges
+for future tables. It also grants broad sequence privileges. These grants exceed
+the observed Worker needs and the source-level API write set; they are not a
+least-privilege approval.
+
+The RLS policies continue to read caller-settable transaction-local GUCs:
+`app.current_organization_id`, `app.current_user_id` and, for agent lookup,
+`app.current_agent_token_hash`. A SQL statement executed directly as
+`eii_runtime` can call `set_config` and forge those values. The separate
+non-superuser role therefore does not yet provide an authenticated DB-side
+tenant trust boundary.
+
+**Decision:** keep this ADR's partial RLS evaluation accepted as a limited
+defense-in-depth step only. Do not describe candidate #122 as production-ready
+tenant isolation. Before any grant/default-privilege change, require an approved
+table/column/operation matrix and explicit owner approval. Production acceptance
+also requires an authenticated DB context (for example HMAC verification in a
+carefully scoped `SECURITY DEFINER` function), atomic SQLAlchemy transaction
+integration, real-table forged-GUC negative tests, valid user/agent flows,
+rollback/savepoint/pool/revocation/rotation tests, migration
+upgrade/downgrade/re-upgrade, exact-head green CI and independent
+PostgreSQL/security review.
