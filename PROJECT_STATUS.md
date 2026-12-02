@@ -583,3 +583,18 @@ PR #125 current HEAD `4e852ca2822431d5c290d8a4aff9124a1c561dc0` passed exact-hea
 - This exact run validates the documentation PR's current main baseline. It does not validate the candidate #122 migration chain or runtime/migrator separation; main still lacks `db-bootstrap` and one-shot `migrate` services and defaults API/Worker to the `eii` bootstrap account.
 
 No local test or browser acceptance is claimed. No code, migration, grant, role, policy, secret, permission, deployment, merge or destructive operation changed.
+
+
+## P1-A8 — real application-table direct-GUC characterization (02/12/2026)
+
+Draft [PR #135](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/135) adds an executable characterization on top of the exact #131 base `6d142d855aaba924c3d88cbd8b9e24d13cec4f9e`.
+
+- Branch: `test/p1-a8-direct-guc-forgery-characterization`.
+- Exact HEAD: `c2091e2d341b8b8cd30f0e6ccb9d2627329237ab`.
+- Exact-head GitHub Actions [run #438](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46941377941): **11/11 jobs successful**.
+- The API PostgreSQL integration step executed `test_postgres_rls_application_tables.py` together with `test_postgres_rls_guc_forgery_characterization.py`: **4 passed in 0.46s**. The new test was executed, not skipped.
+- The test uses the real `public.infrastructure_assets` table with RLS and FORCE RLS, under the non-superuser/non-`BYPASSRLS` runtime login. It establishes tenant A through the application helper, changes both transaction-local GUCs with direct SQL `set_config` to a second valid tenant B, and then reads B's asset in the same transaction.
+
+**Interpretation:** this is a confirmed cross-tenant trust-boundary vulnerability, not a security pass. The test intentionally passes to reproduce the gap. P1-A8 remains blocked for production until a DB-side authenticated context boundary is integrated and the same direct-GUC attempt is proven to fail closed. The existing #84–#95 HMAC/advisory-lock work remains test-fixture prototype evidence, not application integration.
+
+No production runtime code, migrations, database roles, grants, RLS policies, secrets, or deployments were changed by #135. Independent PostgreSQL/security review remains pending.
