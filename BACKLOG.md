@@ -122,3 +122,28 @@ métriques fiables.
 **Integration rule:** the #84–#95 chain is a prototype branch family and is highly divergent from the #122 application candidate (for example #95: 143 commits ahead / 73 behind). Reuse verified findings and ADR decisions selectively; do not merge/cherry-pick the chain wholesale or ship a DB-only migration that breaks existing API routes.
 
 **Next lot:** create a separate branch from exact #122 HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7` and deliver the complete production trust boundary in one reviewable PR. Acceptance requires direct-SQL GUC forgery to yield no cross-tenant reads and rejected writes on real application/metrics tables under the non-superuser runtime role; valid user/agent flows; rollback/savepoint/pool tests; key rotation; concurrent membership/credential revocation; least-privilege grants; migration upgrade/downgrade/re-upgrade; exact-head green CI; and independent PostgreSQL/security review.
+
+## P1-A8 branch mapping and runtime configuration correction (02/12/2026)
+
+The expanded branch-to-PR check corrects the earlier statement that three P1-A8 branches had no matching PR. They are existing stacked candidate PRs:
+
+| Branch | PR | Comparison to #122 HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7` |
+|---|---:|---:|
+| `phase1/p1-a8-context-invalid-membership-tests` | #76 | 114 ahead / 73 behind |
+| `phase1/p1-a8-runtime-role-boundary-tests` | #77 | 115 ahead / 73 behind |
+| `phase1/p1-a8-adr-transaction-cardinality-review` | #78 | 116 ahead / 73 behind |
+| `phase1/p1-a8-single-tenant-context-per-transaction` | #83 | 125 ahead / 73 behind |
+| `phase1/p1-a8-authz-row-locks` | #94 | 141 ahead / 73 behind |
+| `phase1/p1-a8-repeatable-read-contract` | #95 | 143 ahead / 73 behind |
+
+These refs share an old merge base and broad application diffs. They are not orphan branches or safe small children of #122. Keep the existing PRs as reviewable evidence; do not merge/cherry-pick the chain wholesale. Reuse only isolated, reviewed test and design deltas.
+
+### Runtime-role facts verified in the exact #122 tree
+
+- Compose API and Worker both use `eii_runtime`; the migration one-shot uses `eii_migrator`; the bootstrap administrator is separate. The inspected Compose API/Worker services do not use the bootstrap superuser.
+- `infrastructure/postgres/bootstrap-roles.sql` nevertheless grants runtime SELECT/INSERT/UPDATE/DELETE on all public tables and repeats broad DML grants through default privileges. This remains a major least-privilege gap, especially for identity tables not covered by RLS.
+- `apps/api/app/db/session.py` has no central tenant-context transaction wrapper. The application policies still trust caller-settable transaction-local GUCs, so direct SQL `set_config` remains a cross-tenant bypass on the RLS-protected tables.
+- The Worker shares the runtime DB role; its task-level tenant context and DML must be included in the same inventory and tests.
+- ADR-0007's statement that the API uses the bootstrap `eii` account is stale relative to the Compose configuration inspected at #122 and must be reconciled in the production integration documentation.
+
+No runtime grant, database role, secret, policy, or deployment was changed as part of this documentation correction. Any sensitive grant change requires explicit owner approval after the API/Worker table-by-table DML inventory.
