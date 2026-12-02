@@ -47,7 +47,7 @@ Before the first functional preview, provide an HTTPS API origin reachable from 
 
 It must be an origin only: HTTPS scheme, hostname and optional port; no path, query, fragment, credentials or trailing slash. The Next.js rewrite proxies browser `/api/*` and `/health` requests server-side to that origin. The browser therefore uses same-origin requests and does not need a public API URL.
 
-The Next.js build intentionally fails on Vercel if `EII_API_ORIGIN` is missing, invalid, non-HTTPS or points to localhost. This prevents a broken preview silently sending users' browsers to `localhost:8000`.
+The Next.js build intentionally fails on Vercel if `EII_API_ORIGIN` is missing, invalid, non-HTTPS, or points to a local destination. The local-host guard rejects `localhost` and its subdomains, the full IPv4 loopback range `127.0.0.0/8`, IPv6 loopback `::1`, and IPv4-mapped IPv6 literals. This prevents a broken preview silently sending requests to a loopback service inside the Vercel build/runtime environment.
 
 ### Backend settings to configure at the API host
 
