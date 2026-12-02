@@ -1,25 +1,19 @@
 # PROJECT_STATUS.md — Enterprise Infrastructure Intelligence
 
-> **ÉTAT COURANT — 01/12/2026 (après intégration PR #119)**
+> **ÉTAT COURANT — 02/12/2026 (snapshot GitHub vérifié)**
 >
-> - **Main** : la convergence Phase 0 / P1-A0 a été intégrée par PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119), squash commit `522f6dd696ed8ffa875a6507deb8d5d98f63f535`. Elle apporte Node 22 dans les stages Web, ports Compose liés à `127.0.0.1`, images non-root, base Alembic `0001_pg_extensions`, classification explicite des audits et `cross-spawn@7.1.2`.
-> - **Dashboard Phase 1** : l'interface est développée sur les branches candidates, pas encore intégrée à `main`. Le dashboard lit les organisations, memberships, inventaire et événements d'audit via API authentifiée ; l'historique des métriques est persisté. Supervision temps réel, alertes et incidents restent non livrés.
-> - **Validation réelle la plus récente du dashboard** : PR [#122](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/122), HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`, run [#399](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46743554710) : 11/11 jobs réussis ; Web 71/71 tests, API 185 passed / 15 skipped, quatre images Docker, Compose smoke, PostgreSQL, Gitleaks et audits sans finding connu. Le smoke a persisté 23 métriques Linux et un événement d'audit, puis confirmé HTTP 401 après révocation du credential.
-> - **Limites de validation** : le contrat de #120/#122 est un test source-level, pas un test navigateur/DOM. Aucun déploiement preview/production n'est actuellement relié à ce dépôt ; aucun projet Vercel n'est lié. La CI ne remplace pas une recette navigateur ni une revue humaine indépendante.
-> - **Sécurité bloquante avant intégration globale** : le contrôle P1-A8 doit encore garantir que le contexte tenant est fixé par la transaction DB et qu'un SQL direct ne peut pas modifier le contexte via `set_config`. Le prototype RLS isolé n'est pas une preuve suffisante de cette garantie.
-> - **Intégration UI** : la branche agrégée `integration/p1-a1-p1-a6-ui` diverge de `main` (372 commits en avance, 1 en retard au contrôle du 01/12/2026). Ne pas la fusionner en bloc ; découper les lots, réconcilier la base et exiger une revue ciblée.
+> - **Main exact** : `d949c845704e5b56654eb6228d9729d02866715c`. La Phase 0 / P1-A0 est intégrée via PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119) (squash `522f6dd696ed8ffa875a6507deb8d5d98f63f535`), puis le statut post-fusion via PR [#123](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/123). Node 22, ports Compose loopback, images non-root, base Alembic et `cross-spawn@7.1.2` sont présents sur main.
+> - **PR historiques #2/#3/#4** : leurs branches sont anciennes et divergentes. Les éléments Phase 0 déjà intégrés à main ne doivent pas être réintroduits en bloc ; tout delta utile doit être extrait depuis main et revu séparément.
+> - **P1-A1 / auth / RBAC** : du code candidat existe hors main. La chaîne [#54](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/54) → [#59](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/59) → [#60](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/60) traite provisioning, invitations et statut des memberships ; [#61](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/61) linéarise les migrations invitations/assets. Run [#253](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46081515761) : 9/9 jobs success sur le HEAD documenté dans #61. Cette chaîne n'est pas intégrée à main.
+> - **Dashboard / audit / inventaire** : les branches candidates [#61/#62/#63](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/61) et [#122](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/122) démontrent des parcours API-backed et des données persistées. Run [#256](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46082136999) : 9/9 sur la chaîne #63 ; run [#399](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46743554710) : 11/11 sur le HEAD #122. Aucun de ces lots n'est intégré à main. Les tests de contrat frontend sont source-level, pas une recette navigateur/DOM.
+> - **P1-A8 — sécurité bloquante** : PR [#112](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/112) a reçu une revue technique publiée sous l'auteur GitHub `BVDMANN`, dont le corps se présente comme une revue Ruby ; l'identité GitHub nominative de Ruby n'est pas vérifiée. Le child [#124](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/124), HEAD `f177eb77446f2c3bd7071886920d110b639f4b23`, run [#405](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46760462209) : 11/11 jobs success. Il apporte uniquement le garde-fou helper-level digest/HTTP 409. Un SQL direct sous le rôle runtime peut encore appeler `set_config` : la frontière DB authentifiée, l'intégration SQLAlchemy transaction/pool et la réduction des grants restent non livrées.
+> - **Dépendances** : sur le HEAD exact #124, `npm audit` est explicitement CLEAN (0 finding / 474 dépendances). Le job d'audit est report-only ; aucun résultat explicite `pip-audit` CLEAN n'est revendiqué ici.
+> - **Déploiement et recette** : aucun preview/production relié au dépôt n'est confirmé. Aucun test navigateur complet n'est revendiqué. La CI verte ne vaut ni acceptation fonctionnelle ni qualification production.
 >
-> Statuts à distinguer : développé ≠ testé en CI ≠ testé dans un navigateur ≠ intégré à main ≠ déployé ≠ prêt pour la production.
-> Dernière mise à jour : **25 novembre 2026** (revue sécurité, ports loopback et Node 22 validés par CI run #54).
-> Audit PHASE 0 : voir §10 — 81/81 fichiers vérifiés, CI verte (dernier run 4/4 jobs),
-> 4 corrections (Dockerfiles COPY + `.dockerignore` + `npm ci` + harmonisation Worker) dans la PR `audit/phase-0`.
-> Audit suite (instruction ChatGPT 25/11) : voir §11 — audit sécurité concret,
-> validations CI manquantes ajoutées (build images + smoke test compose),
-> corrections dans une PR distincte (non fusionnée).
-> Spécification de référence : **MASTER PROMPT V3**.
-> Statut global : **PHASE 0 TERMINÉE — en attente de validation humaine
-> avant PHASE 1.**
-
+> **Statut global** : Phase 0 intégrée à main ; Phase 1 partiellement développée et testée sur des branches candidates, mais pas encore convergée/intégrée à main. P1-A8 reste bloquant pour la garantie multi-tenant de production. Aucun déploiement n'est confirmé.
+>
+> Historique : l'audit initial du 25/11 et les sections ci-dessous restent conservés comme traces historiques ; les statuts courants ci-dessus les supersèdent.
+>
 ## 1. État initial (audit du repository existant)
 
 La PHASE 0 demandait d'abord un audit du repository existant. Résultat :
@@ -390,3 +384,217 @@ fusionner dans `main`). Rapport complet :
 - Aucun endpoint métier, table d'organisation, mécanisme d'authentification ou secret réel n'a été ajouté.
 
 **Statut :** PR #4 est ouverte, non-draft et non fusionnée (état GitHub vérifié). Elle est prête pour revue. Prochain sous-lot prévu : P1-A1 organisations, utilisateurs et memberships, avec contraintes d'unicité et tests négatifs avant toute route métier.
+
+
+## 14. P1-A8 prototype evidence and production integration boundary — 02/12/2026
+
+A wider branch/PR audit found an existing **test-only PostgreSQL prototype chain** that must be distinguished from the production tenant-context implementation:
+
+| PR | Branch HEAD | Scope | Exact-head CI |
+|---|---|---|---|
+| [#84](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/84) | `d297694bf83ff266374c8b307cca0c61a2ef3ff0` | HMAC-derived advisory transaction marker, savepoint RELEASE/ROLLBACK semantics; test fixture + ADR-0009 | [#324](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46234489455), 10/10 |
+| [#85](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/85) | `aaa0f6967c7cfd66953a68fb497f8e21c38dd2b4` | Serialize context-key rotation with a transaction-held row lock; test fixture + ADR-0009 | [#326](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46268165225), 10/10 |
+| [#86](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/86) | `cdf88fb5ed584407bdc06d284620ec6d4dec4605` | Explicit PostgreSQL READ ONLY failure contract (SQLSTATE 25006); test fixture + ADR-0009 | [#327](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46281340506), 10/10 |
+| [#94](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/94) | `8c89eaeadc53d6b99e10ef3729041b784eeea9b7` | Serialize context validation against session/org/user/membership revocation; test fixture + ADR-0009 | [#341](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46318097591), 10/10 |
+| [#95](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/95) | `a1c71dfd28a7e63e7438ad0b7cba3654462048e1` | REPEATABLE READ snapshot/revocation contract; test fixture + ADR-0009 | [#342](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46324055922), 10/10 |
+
+All five PRs were verified Draft/open/unmerged. No formal review submission is recorded on #84, #85, #86, #94 or #95. Their changes exercise the isolated PostgreSQL fixture and document ADR-0009; they do **not** install the authenticated context into production migrations/RLS policies, the SQLAlchemy transaction manager, or runtime grants. Their green CI is evidence for the prototype tests only.
+
+The prototype chain is not a small port onto the API-backed integration candidate: comparisons against #122's exact HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7` show #84 at 132 commits ahead / 73 behind, #94 at 141 ahead / 73 behind, and #95 at 143 ahead / 73 behind. Do not merge or cherry-pick the chain wholesale.
+
+Production-side helper work remains separate:
+- [#112](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/112) provides a transaction-level Python helper guard, but its recorded independent review identifies direct SQL `set_config` as a tenant-isolation bypass and broad runtime grants as a separate issue.
+- [#124](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/124), HEAD `f177eb77446f2c3bd7071886920d110b639f4b23`, passed exact-head CI [#405](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46760462209), 11/11. It adds agent lookup digest immutability, HTTP 409 mapping and the patched `cross-spawn@7.1.2` lockfile entry. It still does not prevent arbitrary runtime SQL from changing GUCs.
+
+**Current security status:** P1-A8 remains blocked for production tenant isolation. The HMAC/marker direction is a prototype/design input, not a deployed trust boundary. ADR-0009 has already been updated on the #84–#95 prototype chain; the next deliverable is an atomic production integration based on #122's exact application/migration baseline, including DB functions and policies, transaction-bound API context, minimal grants, key provisioning/rotation, and negative tests on real application tables under the runtime role.
+
+Attribution is limited to GitHub records: the commits and comments on these PRs are recorded under `BVDMANN`. Text signed “Ruby” or published “for Ruby” does not establish a separate GitHub login; no distinct Ruby account is verified in these records.
+
+## 15. Exact-head CI validation for documentation PR #125 — 02/12/2026 04:13 UTC
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125) remains open and Draft. Its exact current HEAD is `3b04ccf3aa0897c4b26140b26c7bae3b17d339ad` (5 commits ahead, 0 behind `main` at `d949c845704e5b56654eb6228d9729d02866715c`).
+
+GitHub Actions run [#409](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46807996875) completed **success, 7/7 jobs** on that exact HEAD:
+- API lint / tests — success.
+- Web tests / lint / typecheck / production build — success.
+- Compose configuration validation — success.
+- Dependency audit (report-only) — success.
+- Gitleaks — success.
+- Four Docker image builds — success.
+- Compose smoke / health checks — success.
+
+The exact run's audit log explicitly reports pip-audit: **No known vulnerabilities found**, and npm audit: **exit code 0, no known vulnerabilities reported**. The report-only job distinguishes findings from tooling/runtime errors; a successful job is not used as a substitute for reading those audit results.
+
+Warnings remain visible in the Web job: three npm ERESOLVE peer-dependency override warnings involving ESLint 10.15.0 and the peer's ESLint 9.39.5 expectation, plus the deprecation notice for Recharts 2.15.4 (v3 migration recommended). They are not fixed by this documentation change and are not hidden.
+
+No application code, migrations, dependency manifests, workflows, secrets, permissions, or deployment configuration changed in this validation update. No local test run or browser acceptance is claimed. PR #125 remains Draft pending independent factual/technical review; no merge or deployment is requested.
+
+
+## 16. Exact-head CI validation for documentation PR #125 — 02/12/2026 06:09 UTC
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125) remains open and Draft. Exact HEAD before this checkpoint: `c31ebdec1513d3fe6b2010fc1891b30b7e3114d9`, 7 commits ahead / 0 behind `main` at `d949c845704e5b56654eb6228d9729d02866715c`.
+
+GitHub Actions run [#410](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46814282037) completed **success, 7/7 jobs** on that exact HEAD:
+- API lint / format / tests — success (5 tests passed in the API job).
+- Web tests / lint / typecheck / production build — success.
+- Compose configuration and loopback-port assertions — success.
+- Dependency audit (report-only) — success; its log explicitly says pip-audit found no known vulnerabilities and npm audit exited 0 with no known vulnerabilities reported.
+- Gitleaks — success.
+- Four Docker images built; non-root checks — success.
+- Compose smoke — success: DB, Redis, API, Web and Worker healthy; API health endpoint passed; Alembic downgrade produced zero version rows followed by a successful upgrade; connector simulation exit code 0; DB/Redis/API/Web host ports shown on 127.0.0.1.
+
+The earlier in-progress runner state and `404 BlobNotFound` log-fetch response are superseded by the completed job records; no root cause is inferred. Visible warnings remain: npm ERESOLVE peer-dependency overrides, deprecated Recharts 2.15.4, and Node deprecation notices for `punycode` and `url.parse()`. They are not hidden or claimed fixed.
+
+This is documentation-branch CI only. No application code, migrations, grants, secrets, permissions, deployment or merge changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending independent factual/technical review.
+
+## 17. Exact-head CI validation for documentation PR #125 — 02/12/2026 06:13 UTC
+
+The exact pre-checkpoint HEAD `b57a9978f974a1222171c29a72843f7b89309b39` was validated by GitHub Actions run [#411](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46822663911): **completed successfully, 7/7 jobs**.
+
+- API lint/tests — success.
+- Web tests/lint/typecheck/production build — success.
+- Compose config validation — success.
+- Dependency audit (report-only) — success; the exact job log explicitly reports pip-audit `No known vulnerabilities found` and npm audit exit code `0` / `No known vulnerabilities were reported`.
+- Gitleaks — success.
+- Docker images build — success.
+- Compose smoke — success. The log shows DB, Redis, API, Web and Worker healthy; DB/Redis/API/Web published ports bound to `127.0.0.1`; Alembic upgrade to `0001_pg_extensions`; connector simulation exit code `0`; no error/failure lines in the retrieved smoke log.
+
+The Web job still emits three npm ERESOLVE peer-dependency override warnings (ESLint 10.15.0 versus peer expectation ESLint 9.39.5) and the deprecation warning for Recharts 2.15.4. These remain unresolved and visible. The earlier Node `punycode` / `url.parse()` notices were present in prior runs; this checkpoint does not claim they are fixed.
+
+This validates only the exact documentation HEAD `b57a997`, not the documentation commits added after this checkpoint. No application code, migration, workflow, dependency, grant, role, secret, permission, deployment, or destructive operation changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending a fresh exact-head CI run and independent factual/technical review; no merge or deployment is requested.
+
+
+## 18. Exact-head CI validation for documentation PR #125 — 02/12/2026 07:04 UTC
+
+The exact HEAD `5bc17b7a6660e3c3840efbafda722492666497e8` was validated by GitHub Actions run [#412](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829382492): **completed successfully, 7/7 jobs**.
+
+- API lint/tests — success.
+- Web tests/lint/typecheck/production build — success.
+- Compose configuration — success.
+- Dependency audit (report-only) — success; exact log: pip-audit `No known vulnerabilities found`; npm audit exit code `0`, `No known vulnerabilities were reported`.
+- Gitleaks — success.
+- Docker images build — success.
+- Compose smoke — success. The log shows DB, Redis, API, Web and Worker healthy; published DB/Redis/API/Web ports on `127.0.0.1`; Alembic expected/actual revision `0001_pg_extensions`; connector simulation exit code `0`.
+
+Visible Web warnings remain: three npm ERESOLVE peer-dependency overrides involving ESLint 10.15.0 versus the peer expectation ESLint 9.39.5, and deprecated Recharts 2.15.4. No remediation is claimed.
+
+This validates the exact pre-checkpoint HEAD `5bc17b7`, not the documentation commits added after this checkpoint. No application code, migrations, workflow, dependency, grant, role, secret, permission, deployment, or destructive operation changed. No local test run or browser acceptance is claimed. PR #125 remains Draft pending fresh exact-head CI and independent factual/technical review; no merge or deployment is requested.
+
+
+## 19. Exact-head CI and main-vs-candidate runtime-role correction — 02/12/2026 07:07 UTC
+
+### PR #125 exact-head CI
+
+The exact HEAD `b4c3cf97ff1477cf870359013dcee9d9520bd05e` passed GitHub Actions run [#414](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829815111): **7/7 jobs successful** (API, Web tests/lint/typecheck/build, Compose config, report-only dependency audit, Gitleaks, Docker image build, Compose smoke).
+
+The exact audit log reports pip-audit `No known vulnerabilities found` and npm audit exit code `0` / `No known vulnerabilities were reported`. Compose smoke reports DB, Redis, API, Web and Worker healthy; published DB/Redis/API/Web ports on `127.0.0.1`; Alembic expected/actual revision `0001_pg_extensions`; connector simulation exit code `0`. Visible warnings remain: three ESLint peer-dependency ERESOLVE overrides (peer expectation ESLint 9.39.5) and deprecated Recharts 2.15.4.
+
+### P1-A8 source DML inventory
+
+Draft PR [#126](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/126) adds `docs/security/P1-A8_RUNTIME_DML_INVENTORY.md` on top of exact #122 candidate HEAD `a733c1d`. Commit `b9b04ed4dbecb6ae4ee55c52064d216119eb1555`, author/committer `BVDMANN`, one file / 78 lines, 1 ahead / 0 behind the parent. Its exact-head run [#413](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46829712440) completed **11/11 jobs successful**. It is a source inventory only; no local tests or DB grant changes are claimed.
+
+### Critical main-vs-candidate correction
+
+Direct inspection confirms runtime/migrator separation is **not integrated into main**. At main HEAD `d949c845704e5b56654eb6228d9729d02866715c`, `docker-compose.yml` builds API and Worker `DATABASE_URL` from `${POSTGRES_USER:-eii}`; the Postgres service also defaults `POSTGRES_USER` to `eii`. Main has no `db-bootstrap` or one-shot `migrate` service. Under the default configuration, API and Worker therefore connect using the bootstrap Postgres user. The separate `eii_runtime` / `eii_migrator` roles exist only on candidate PR #122 at `a733c1d`, not on main.
+
+This is a Phase 0 / security release blocker. The loopback port bindings and Node 22 application image are present on main, but the runtime/migrator role separation is not. Do not treat #122 candidate evidence as proof of the current main configuration.
+
+No Compose file, role, grant, default privilege, RLS policy, secret, application code, deployment or data was changed for this finding. Owner approval is still required before sensitive permission changes. PR #125's new documentation commits do not inherit run #414 validation; a fresh exact-head run is required.
+
+
+## 20. Exact-head CI closure for documentation and P1-A8 inventory — 02/12/2026 07:53 UTC
+
+### PR #125 — current documentation HEAD
+
+PR [#125](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/125), branch `docs/status-reconcile-2026-12-02`, was at exact HEAD `a363dff2505832b4503526e7676a226b475469d4` (14 commits ahead / 0 behind `main` at `d949c845704e5b56654eb6228d9729d02866715c`) before this checkpoint. GitHub Actions run [#416](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46830187552) completed **7/7 jobs successfully** on that exact HEAD.
+
+The retrieved job records and logs confirm API tests, Web tests/lint/typecheck/build, Compose configuration, report-only dependency audit, Gitleaks, four Docker image builds/non-root checks, and Compose smoke all succeeded. The audit log explicitly reports pip-audit `No known vulnerabilities found`; npm audit exit code `0` and `No known vulnerabilities were reported`. Compose smoke reports DB, Redis, API, Web and Worker healthy, the connector simulation exit code `0`, and published DB/Redis/API/Web host ports bound to `127.0.0.1`.
+
+The Web install log still emits three npm ERESOLVE peer-dependency override warnings and the deprecation warning for Recharts 2.15.4. These remain visible and unresolved. The audit job remains report-only; a clean result on this exact tree is not a claim that future dependency changes are automatically clean.
+
+### PR #126 — P1-A8 source inventory
+
+Draft PR [#126](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/126), branch `security/p1-a8-runtime-dml-inventory`, targets the exact candidate tree from PR #122 (`a733c1d92e0b88d5d27923189fbb412e6d2114c7`) and changes only `docs/security/P1-A8_RUNTIME_DML_INVENTORY.md`. Its current HEAD `0141a474f48d1e92625d11eb53983a6fba525c23` passed exact-head run [#417](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46830214476): **11/11 jobs successful**, including API/PostgreSQL membership concurrency, first-admin PostgreSQL bootstrap, isolated RLS evaluation prototype, Linux agent tests, Web, Compose, Docker images, report-only dependency audit and Gitleaks.
+
+The exact #417 audit log reports pip-audit `No known vulnerabilities found` and npm audit exit code `0` / no known vulnerabilities reported. Compose smoke confirms DB, Redis, API, Web and Worker healthy, connector simulation exit code `0`, and host ports on `127.0.0.1`. The same three ERESOLVE warnings and Recharts 2.15.4 deprecation warning remain visible in the Web install log.
+
+PR #126 has no GitHub review submission recorded at this checkpoint. The existing #112 review text is signed “Ruby” but GitHub records the review author as `BVDMANN`; no separate Ruby login or Ruby-authored commit is established. The inventory remains a source-level review artifact, not an approved grant matrix or runtime SQL trace.
+
+### Integration boundary and next acceptance
+
+The current `main` baseline remains `d949c845704e5b56654eb6228d9729d02866715c`. Runtime/migrator separation exists in the candidate #122 tree, not in `main`; the main Compose default still connects API/Worker using the bootstrap Postgres user. Candidate #122's broad runtime grants and caller-settable GUC limitation also remain unresolved. No grant, role, default privilege, RLS policy, secret or permission was changed.
+
+Next acceptance: independent review of #126's table/column/operation inventory, then a single coherent DB-bound tenant-context implementation with transaction lifecycle, HMAC verification, least-privilege grants and real-table negative tests. Owner approval is required before any sensitive grant/default-privilege change. No merge or deployment is requested.
+
+
+## 20. ADR-0009 HMAC design, exact-head CI and demo boundary — 02/12/2026 09:26 UTC
+
+### ADR-0009 / P1-A8 design hand-off
+
+Draft PR [#128 — authenticated PostgreSQL tenant context](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/128) records the owner-selected HMAC-SHA-256 direction on the exact #122 application baseline `a733c1d92e0b88d5d27923189fbb412e6d2114c7`.
+
+- Branch: `docs/p1-a8-authenticated-tenant-context-adr-0009`.
+- Current HEAD: `109429fdfe8a527df8502869e10a681216ceb90a`; 5 commits ahead / 0 behind the exact #122 base.
+- Files: new `docs/decisions/ADR-0009-authenticated-tenant-context.md` (253 lines) and one ADR index row.
+- Commits: `70740c3`, `474148a`, `6d243f2`, `db2aac7`, `109429f`; GitHub author/committer for all five is `BVDMANN`.
+- The ADR specifies versioned key IDs, distinct tenant/agent HMAC domains, a protected key store, narrowly scoped PostgreSQL `SECURITY DEFINER` verifier/setter functions, SQLAlchemy transaction binding, key rotation, revocation races and mandatory negative tests on real tables.
+- It is design-only. No application code, migration, key, role, grant, default privilege, RLS policy, deployment or permission changed.
+
+The older ADR-0009 belongs to the **test-only prototype chain #75–#95**: inactive identity/membership negatives (#75/#76), runtime privilege checks (#77), one-context-per-transaction/cardinality (#78/#83), HMAC advisory marker and savepoints (#84), key-rotation serialization (#85), READ ONLY SQLSTATE 25006 (#86), revocation row locks (#94), and REPEATABLE READ revocation SQLSTATE 40001 (#95). Exact-head runs #303/#304/#305/#306/#318/#324/#326/#327/#341/#342 all passed 10/10, but no formal independent PostgreSQL review is recorded. These fixtures do not integrate authenticated claims into the real API/SQLAlchemy lifecycle or production RLS/grants. The chain is strongly divergent from #122 (e.g. #84 132/73, #85 135/73, #86 137/73, #94 141/73, #95 143/73 ahead/behind). PR #128 supersedes the prototype ADR-0009 for the #122 line; reuse its scenarios as acceptance evidence but do not merge the chain wholesale or retain two ADR-0009 decisions.
+
+Run [#422](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46850751977) completed **success, 11/11 jobs** on the previous #128 HEAD `db2aac729be12f806dd6befc0f6a3580233134da`. Logs confirm API 185 passed / 15 skipped; Web lint/typecheck/build; four non-root images (UIDs 999/1000/999/999); Compose role separation; Alembic downgrade to zero rows and re-upgrade through `0012_metric_source`; expected/actual head match; Linux collector heartbeat + 21 persisted agent metrics + audit; credential revocation HTTP 401; connector simulation exit code 0; and all published ports on loopback. pip-audit reports no known vulnerabilities; npm audit exits 0 with no known vulnerabilities. The three npm ERESOLVE peer-dependency overrides and Recharts 2.15.4 deprecation remain visible and unresolved. This validates the #122 candidate tree, not `main`.
+
+The current #128 HEAD `109429f` is being checked by run [#426](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46851857114): 9/11 jobs succeeded; Docker image build and Compose smoke remain in progress. No final result is claimed for #426.
+
+### Phase 0 / main baseline and historical PRs
+
+Current `main` remains `d949c845704e5b56654eb6228d9729d02866715c`. Direct source inspection confirms:
+
+- Web Dockerfile uses Node 22 in all three stages.
+- Compose publishes DB, Redis, API and Web only on `127.0.0.1`.
+- CI uses `checkout@v7.0.1`, `setup-node@v7.1.0`, `setup-python@v7.1.0`; dependency audit classification is explicit and does not use `continue-on-error` to hide tool failures.
+- **Still a release/security blocker:** main Compose defaults PostgreSQL `POSTGRES_USER` to `eii`, and API/Worker `DATABASE_URL` use that same bootstrap account. Main has no `db-bootstrap` or one-shot `migrate` service. The `eii_runtime`/`eii_migrator` separation exists only on candidate #122, not on main.
+- Main's GitHub branch metadata reports `protected=false` and no required status checks. No protection/permission change was made; this requires an owner decision.
+
+PR #2 remains a historical branch with Node 20 and no loopback bindings; PR #3 has Node 22/loopback but retains old Actions v4/v5 and `continue-on-error` audits; PR #4 is a historical P1-A0 branch with the same old workflow generation. Their comparisons with main are #2: 6 ahead / 3 behind / 8 files; #3: 34 ahead / 3 behind / 14 files; #4: 48 ahead / 3 behind / 18 files. Their historical runs #37, #59 and #117 are successful on their old SHAs and do not validate current main. Do not merge any of them wholesale.
+
+### Demo readiness — candidate versus integrated product
+
+The exact #122 candidate tree contains real React Query API-backed pages for dashboard, organisations, users/roles, infrastructure assets, audit and infrastructure metrics, plus login/invitation routes. Its `apps/web/lib/api.ts` client calls the API; `demo-boundary-contract.test.mjs` asserts that the primary pages use authenticated API query functions, do not import `demo-data.ts`, and do not silently fall back to fixtures on API errors. Remaining fixtures have an explicit French simulated-data notice and reserved `.example.test` emails.
+
+This is source/test evidence, not browser acceptance. At main HEAD the web tree contains only `apps/web/app/page.tsx` and `apps/web/lib/api.ts`; the organisations/users/infrastructure/audit/metrics routes are not integrated. No browser run or preview deployment is verified, and none was attempted.
+
+### Repository inventory and attribution
+
+REST pagination returned 125 open PRs (all authored under GitHub login `BVDMANN`), 128 branches, and one non-PR open issue (#1). No distinct Ruby GitHub login or Ruby-authored commit was established. The review/comment text labelled Ruby is recorded by GitHub under `BVDMANN`; it cannot be treated as an independently attributable account.
+
+No merge, deployment, secret addition, branch deletion or permission change occurred.
+
+
+## 21. Exact-head main-baseline CI closure — 02/12/2026 09:31 UTC
+
+PR #125 current HEAD `4e852ca2822431d5c290d8a4aff9124a1c561dc0` passed exact-head run [#425](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46851491296): **7/7 jobs successful**.
+
+- API, Web lint/typecheck/build, Compose config, report-only dependency audit, Gitleaks, Docker images and Compose smoke all succeeded.
+- pip-audit: `No known vulnerabilities found`; npm audit exit code `0`, no known vulnerabilities reported.
+- Web/Docker logs still show three npm ERESOLVE peer-dependency overrides and deprecated Recharts 2.15.4.
+- Four images run non-root (API UID 999, Web UID 1000, Worker UID 999, Connector UID 999).
+- Compose smoke on **main**: DB/Redis/API/Web/Worker healthy; connector-sim exit code 0; published DB/Redis/API/Web ports on `127.0.0.1`; Alembic downgrade leaves zero version rows and re-upgrade returns the single `0001_pg_extensions` head.
+- This exact run validates the documentation PR's current main baseline. It does not validate the candidate #122 migration chain or runtime/migrator separation; main still lacks `db-bootstrap` and one-shot `migrate` services and defaults API/Worker to the `eii` bootstrap account.
+
+No local test or browser acceptance is claimed. No code, migration, grant, role, policy, secret, permission, deployment, merge or destructive operation changed.
+
+
+## P1-A8 — real application-table direct-GUC characterization (02/12/2026)
+
+Draft [PR #135](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/135) adds an executable characterization on top of the exact #131 base `6d142d855aaba924c3d88cbd8b9e24d13cec4f9e`.
+
+- Branch: `test/p1-a8-direct-guc-forgery-characterization`.
+- Exact HEAD: `c2091e2d341b8b8cd30f0e6ccb9d2627329237ab`.
+- Exact-head GitHub Actions [run #438](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46941377941): **11/11 jobs successful**.
+- The API PostgreSQL integration step executed `test_postgres_rls_application_tables.py` together with `test_postgres_rls_guc_forgery_characterization.py`: **4 passed in 0.46s**. The new test was executed, not skipped.
+- The test uses the real `public.infrastructure_assets` table with RLS and FORCE RLS, under the non-superuser/non-`BYPASSRLS` runtime login. It establishes tenant A through the application helper, changes both transaction-local GUCs with direct SQL `set_config` to a second valid tenant B, and then reads B's asset in the same transaction.
+
+**Interpretation:** this is a confirmed cross-tenant trust-boundary vulnerability, not a security pass. The test intentionally passes to reproduce the gap. P1-A8 remains blocked for production until a DB-side authenticated context boundary is integrated and the same direct-GUC attempt is proven to fail closed. The existing #84–#95 HMAC/advisory-lock work remains test-fixture prototype evidence, not application integration.
+
+No production runtime code, migrations, database roles, grants, RLS policies, secrets, or deployments were changed by #135. Independent PostgreSQL/security review remains pending.
