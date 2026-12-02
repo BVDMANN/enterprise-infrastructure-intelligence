@@ -223,3 +223,15 @@ GitHub reports main as unprotected with no required status checks. Do not change
 ### Main-baseline exact-head CI — PR #125 HEAD 4e852ca
 
 Run [#425](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46851491296) completed **7/7 success** on exact HEAD `4e852ca2822431d5c290d8a4aff9124a1c561dc0`. API, Web, Compose config, report-only audits, Gitleaks, Docker and Compose smoke passed. pip-audit is clean; npm audit exits 0/no known findings. Three ERESOLVE peer overrides and Recharts 2.15.4 deprecation remain visible. The main-baseline smoke verifies loopback ports and only the `0001_pg_extensions` migration head; it does not add the candidate #122 runtime/migrator separation.
+
+
+## P1-A8 — real application-table GUC bypass evidence (02/12/2026)
+
+| Work item | Evidence / status | Acceptance still required |
+|---|---|---|
+| Direct tenant-GUC forgery under runtime role | **CONFIRMED FINDING** — PR #135 exact HEAD `c2091e2d341b8b8cd30f0e6ccb9d2627329237ab`, run [#438](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/actions/runs/46941377941), 11/11 jobs; real application-table PostgreSQL step: 4 passed, including the direct `set_config` characterization | Do not interpret the passing characterization as a security pass; it proves tenant B can be read after direct GUC replacement in the same runtime transaction |
+| DB-side authenticated tenant context | **BLOCKED for production** | Integrate the HMAC/transaction-marker design with real application tables, migrations, policies and SQLAlchemy transaction lifecycle; runtime cannot read the signing key or execute internal validation helpers |
+| Negative security regression | **NOT YET IMPLEMENTED** | Invert/replace the characterization so the same direct-GUC attempt is denied under the actual non-superuser runtime login; retain valid user/agent flows, rollback/savepoint/pool, key rotation, revocation concurrency and REPEATABLE READ tests |
+| Independent PostgreSQL/security review | **PENDING** | Reviewer must record exact SHA, SQL/functions reviewed, privileges, RLS behavior, transaction/pool tests and findings |
+
+The #84–#95 HMAC/advisory-lock PR chain remains isolated fixture/ADR evidence. It is not production integration. No role, grant, policy, secret or deployment change is authorized by this status update.
