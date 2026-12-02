@@ -194,7 +194,8 @@ def test_runtime_role_can_forge_tenant_context_with_direct_set_config() -> None:
             connection.execute(
                 text(
                     "SELECT "
-                    "set_config('app.current_organization_id', :organization_id, true), "
+                    "set_config('app.current_organization_id', :organization_id, "
+                    "true), set_config('app.current_user_id', :user_id, true)"
                     "set_config('app.current_user_id', :user_id, true)"
                 ),
                 {
