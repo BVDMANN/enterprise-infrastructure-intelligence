@@ -189,3 +189,32 @@ This exact-head result does not validate subsequent documentation commits. The P
 - Main remains at `d949c845704e5b56654eb6228d9729d02866715c`; runtime/migrator separation is candidate-only and not integrated into main. No grants, roles, RLS policies or secrets changed.
 
 **Next acceptance:** independently review the inventory, then implement the DB-side authenticated tenant boundary and least-privilege runtime only after explicit owner approval for sensitive grants. Require real-table forged-GUC negative tests, valid user/agent flows, rollback/savepoint/pool tests, key rotation/revocation cases, migration upgrade/downgrade/re-upgrade and exact-head green CI.
+
+
+## P1-A8 / demo acceptance checkpoint — 02/12/2026 09:26 UTC
+
+### Design now recorded
+
+Draft [PR #128 / ADR-0009](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/128) documents the HMAC-SHA-256 authenticated tenant/agent context design on exact candidate #122 HEAD `a733c1d92e0b88d5d27923189fbb412e6d2114c7`. Current PR HEAD is `db2aac729be12f806dd6befc0f6a3580233134da`, 4 ahead / 0 behind. The PR is documentation-only; run #422 is 9/11 with Docker and Compose still running. No implementation or production-security approval is implied.
+
+The older #84/#85 ADR-0009 describes an isolated advisory-lock prototype, not the application trust boundary. Reuse its passing savepoint and key-rotation test findings (#324/#326), but do not merge its divergent branch chain or retain two ADR-0009 decisions.
+
+### Blocking implementation acceptance
+
+Do not change runtime grants, default privileges, RLS policies, key stores, roles or ownership until the project owner explicitly approves the exact sensitive migration plan. After approval, the implementation must be one atomic, reviewable child of #122 and include:
+
+- canonical Python/PostgreSQL HMAC test vectors, tenant/agent domain separation, versioned key IDs and fail-closed rotation;
+- protected key storage and narrowly scoped NOLOGIN-owned `SECURITY DEFINER` functions with fixed search path and reviewed EXECUTE grants;
+- RLS checks against current active user/membership/agent credential, not raw GUC presence;
+- transaction-bound SQLAlchemy context and consistent 409 mapping;
+- least-privilege table-by-table API/Worker grants based on the #126 inventory, no broad default DML, and explicit handling of the Worker (currently only `eii.healthcheck`, no database DML);
+- positive, negative, tamper, cross-tenant SELECT/INSERT/UPDATE/DELETE, savepoint, rollback, pool reuse, key rotation and concurrent revocation tests on real application tables under the non-superuser runtime role;
+- one Alembic head, upgrade/downgrade/re-upgrade, exact-head green CI and independent PostgreSQL/security review.
+
+### Demo acceptance
+
+Candidate #122 has API-backed dashboard, organisations, users/roles, infrastructure, audit and metrics pages; the frontend contract test protects the API/demo fixture boundary. The pages are not yet in main and no browser acceptance is recorded. Next demo lot must prove browser navigation, loading/empty/error states, real API requests and clear simulated-data labels; do not claim a deployed preview.
+
+### Governance observation
+
+GitHub reports main as unprotected with no required status checks. Do not change branch protection without explicit owner approval; record it as a release-governance decision.
