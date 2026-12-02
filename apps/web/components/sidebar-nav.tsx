@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { isNavigationItemActive } from "../lib/navigation";
 import {
   Activity,
   Building2,
@@ -26,12 +27,7 @@ export function SidebarNav() {
   return (
     <nav aria-label="Navigation principale" className="flex gap-1 overflow-x-auto px-3 pb-2 lg:block lg:space-y-1 lg:overflow-visible">
       {navigation.map(({ href, label, icon: Icon }) => {
-        const active =
-          href === "/"
-            ? pathname === "/"
-            : href === "/infrastructure"
-              ? pathname === "/infrastructure"
-              : pathname.startsWith(href);
+        const active = isNavigationItemActive(pathname, href);
 
         return (
           <Link
