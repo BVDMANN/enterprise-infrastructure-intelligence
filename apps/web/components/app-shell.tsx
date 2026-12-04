@@ -32,7 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-amber-400" />
               <p className="text-xs font-semibold text-slate-200">
-                Environnement de démo
+                API réelle · supervision partielle
               </p>
             </div>
             <p className="mt-2 text-[11px] leading-5 text-slate-500">
@@ -42,7 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </p>
           </div>
           <p className="px-2 pt-4 text-[10px] text-slate-600">
-            EII · Version de démonstration
+            EII · API réelle · supervision partielle
           </p>
         </div>
       </aside>
@@ -60,7 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3">
             <SessionAction />
             <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold tracking-[0.12em] text-amber-800">
-              API + DÉMO
+              API réelle · supervision partielle
             </span>
             <div
               aria-label="Notifications non activées dans la démonstration"
