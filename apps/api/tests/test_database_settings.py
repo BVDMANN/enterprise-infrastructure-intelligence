@@ -31,3 +31,50 @@ def test_default_database_url_uses_non_privileged_runtime_role(monkeypatch) -> N
         "postgresql+psycopg://eii_runtime:change_me_runtime_dev_only@localhost:5432/eii"
     )
     assert settings.alembic_database_url == settings.database_url
+
+
+def test_database_url_normalizes_bare_postgresql_scheme() -> None:
+    # Hosted providers hand out `postgresql://`; only psycopg 3 is installed.
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql://runtime:dev-only@db.example.com:5432/eii",
+    )
+
+    assert settings.database_url == (
+        "postgresql+psycopg://runtime:dev-only@db.example.com:5432/eii"
+    )
+    assert settings.alembic_database_url == settings.database_url
+
+
+def test_database_url_normalizes_postgres_scheme() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url="postgres://runtime:dev-only@db.example.com:5432/eii",
+    )
+
+    assert settings.database_url == (
+        "postgresql+psycopg://runtime:dev-only@db.example.com:5432/eii"
+    )
+
+
+def test_database_url_keeps_explicit_driver_scheme() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://runtime:dev-only@localhost:5432/eii",
+    )
+
+    assert settings.database_url == (
+        "postgresql+psycopg://runtime:dev-only@localhost:5432/eii"
+    )
+
+
+def test_migration_database_url_normalizes_bare_scheme() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://runtime:dev-only@localhost:5432/eii",
+        migration_database_url="postgresql://migrator:dev-only@db.example.com:5432/eii",
+    )
+
+    assert settings.alembic_database_url == (
+        "postgresql+psycopg://migrator:dev-only@db.example.com:5432/eii"
+    )
