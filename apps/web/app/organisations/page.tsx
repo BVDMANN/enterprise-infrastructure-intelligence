@@ -59,7 +59,9 @@ export default function OrganisationsPage() {
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
     },
     onError: (error) => {
-      if (error instanceof OrganizationApiError && error.status === 403) {
+      if (error instanceof OrganizationApiError && error.message === "Missing session CSRF token") {
+        setActionError("Reconnectez-vous pour réactiver les actions.");
+      } else if (error instanceof OrganizationApiError && error.status === 403) {
         setActionError("Renommage refusé : la permission organization.manage est requise (propriétaire uniquement).");
       } else {
         setActionError("Le renommage a échoué. Vérifiez l’API puis réessayez.");
@@ -83,7 +85,9 @@ export default function OrganisationsPage() {
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
     },
     onError: (error) => {
-      if (error instanceof OrganizationApiError && error.status === 403) {
+      if (error instanceof OrganizationApiError && error.message === "Missing session CSRF token") {
+        setActionError("Reconnectez-vous pour réactiver les actions.");
+      } else if (error instanceof OrganizationApiError && error.status === 403) {
         setActionError("Suppression refusée : la permission organization.manage est requise (propriétaire uniquement).");
       } else {
         setActionError("La suppression a échoué. Vérifiez l’API puis réessayez.");
