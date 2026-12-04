@@ -59,7 +59,12 @@ const statusStyles: Record<InfrastructureAssetStatus, string> = {
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return "Votre session a expiré. Reconnectez-vous.";
+    if (error.status === 401) {
+      if (error.message.includes("CSRF token")) {
+        return "Reconnectez-vous pour réactiver les actions.";
+      }
+      return "Votre session a expiré. Reconnectez-vous.";
+    }
     if (error.status === 403) return "Votre rôle ne permet pas cette opération.";
     if (error.status === 404) return "Organisation ou ressource introuvable.";
     if (error.status === 409) return "Cet identifiant externe existe déjà dans cette organisation.";
