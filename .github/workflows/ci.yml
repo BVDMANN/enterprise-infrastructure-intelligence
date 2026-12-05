@@ -580,68 +580,11 @@ jobs:
         shell: bash
         working-directory: apps/web
         run: |
-          set +e
-          npm audit --audit-level=high --json > /tmp/npm-audit.json 2>&1
-          audit_status=$?
+          set -euo pipefail
+          npm audit --audit-level=high --json > /tmp/npm-audit.json 2>&1 || audit_status=$?
+          audit_status=${audit_status:-0}
           cat /tmp/npm-audit.json
-          if [ "$audit_status" -gt 1 ]; then
-            {
-              echo "### Node dependency audit — ERROR"
-              echo "npm audit failed with exit code $audit_status. This is a tooling/runtime error, not a clean audit."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit "$audit_status"
-          fi
-
-          AUDIT_EXIT_CODE="$audit_status" node - <<'NODE'
-          const fs = require("node:fs");
-
-          let report;
-          try {
-            report = JSON.parse(fs.readFileSync("/tmp/npm-audit.json", "utf8"));
-          } catch (error) {
-            fs.appendFileSync(
-              process.env.GITHUB_STEP_SUMMARY,
-              "### Node dependency audit — ERROR\nThe npm audit output was not valid JSON; inspect the step log.\n",
-            );
-            console.error("Could not parse npm audit JSON:", error);
-            process.exit(2);
-          }
-
-          const counts = report.metadata?.vulnerabilities;
-          if (!counts || !Number.isInteger(counts.total)) {
-            fs.appendFileSync(
-              process.env.GITHUB_STEP_SUMMARY,
-              "### Node dependency audit — ERROR\nThe npm audit report did not contain vulnerability metadata; inspect the step log.\n",
-            );
-            process.exit(2);
-          }
-
-          const names = Object.entries(report.vulnerabilities ?? {}).map(
-            ([name, item]) => `- ${name}: ${item.severity}`,
-          );
-          const summary = [
-            counts.total === 0
-              ? "### Node dependency audit — CLEAN"
-              : "### Node dependency audit — FINDINGS (blocking)",
-            `npm audit exit code: ${process.env.AUDIT_EXIT_CODE}`,
-            `Total: ${counts.total}; critical: ${counts.critical}; high: ${counts.high}; moderate: ${counts.moderate}; low: ${counts.low}; info: ${counts.info}`,
-            ...(names.length ? names : ["No affected package names were returned."]),
-            counts.total === 0
-              ? "No known vulnerabilities were reported."
-              : "Findings remain unresolved; the job fails until they are fixed.",
-            "",
-          ].join("\n");
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
-          console.log(summary);
-          if (Number(process.env.AUDIT_EXIT_CODE) === 1 && counts.total === 0) {
-            console.error("npm audit returned exit code 1 without vulnerability metadata.");
-            process.exit(2);
-          }
-          if (Number(process.env.AUDIT_EXIT_CODE) === 1) {
-            console.error("npm audit reported high/critical vulnerabilities; the job fails.");
-            process.exit(1);
-          }
-          NODE
+          node lib/npm-audit-classifier.mjs /tmp/npm-audit.json "$audit_status"
 
   linux-agent:
     name: Linux agent (compile / unit tests)
