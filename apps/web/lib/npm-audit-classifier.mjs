@@ -38,14 +38,22 @@ export function classifyNpmAudit(report, auditExitCode) {
   return { status: "CLEAN", exitCode: 0, message: "No known vulnerabilities were reported.", counts, names };
 }
 
+export function parseAndClassifyNpmAudit(rawJson, auditExitCode) {
+  try {
+    return classifyNpmAudit(JSON.parse(rawJson), auditExitCode);
+  } catch (error) {
+    return { status: "ERROR", exitCode: 2, message: `Could not parse npm audit JSON: ${error.message}` };
+  }
+}
+
 function main() {
   const [reportPath, rawExitCode] = process.argv.slice(2);
   const auditExitCode = Number(rawExitCode);
   let result;
   try {
-    result = classifyNpmAudit(JSON.parse(fs.readFileSync(reportPath, "utf8")), auditExitCode);
+    result = parseAndClassifyNpmAudit(fs.readFileSync(reportPath, "utf8"), auditExitCode);
   } catch (error) {
-    result = { status: "ERROR", exitCode: 2, message: `Could not read/parse npm audit JSON: ${error.message}` };
+    result = { status: "ERROR", exitCode: 2, message: `Could not read npm audit JSON file: ${error.message}` };
   }
 
   const counts = result.counts;
