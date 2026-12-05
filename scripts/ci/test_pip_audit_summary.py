@@ -1,10 +1,17 @@
+import importlib.util
 import json
 import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pip_audit_summary import classify
+SCRIPT = Path(__file__).with_name("pip-audit-summary.py")
+SPEC = importlib.util.spec_from_file_location("pip_audit_summary", SCRIPT)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError(f"Cannot load audit classifier at {SCRIPT}")
+MODULE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = MODULE
+SPEC.loader.exec_module(MODULE)
+classify = MODULE.classify
 
 
 def report(vulns=None):
