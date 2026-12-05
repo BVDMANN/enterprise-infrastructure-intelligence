@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyNpmAudit } from "./npm-audit-classifier.mjs";
+import { classifyNpmAudit, parseAndClassifyNpmAudit } from "./npm-audit-classifier.mjs";
 
 const report = (counts) => ({ metadata: { vulnerabilities: counts }, vulnerabilities: {} });
 const counts = (overrides = {}) => ({ total: 0, critical: 0, high: 0, moderate: 0, low: 0, info: 0, ...overrides });
@@ -21,7 +21,13 @@ test("FINDINGS at threshold: high/critical and exit 1 block", () => {
 test("ERROR: exit 1 without findings is inconsistent", () => {
   assert.equal(classifyNpmAudit(report(counts()), 1).status, "ERROR");
 });
-test("ERROR: malformed JSON supplied by caller is not classified as clean", () => {
+test("ERROR: malformed JSON exercises the production parser path", () => {
+  const result = parseAndClassifyNpmAudit('{"metadata":', 0);
+  assert.equal(result.status, "ERROR");
+  assert.equal(result.exitCode, 2);
+  assert.match(result.message, /parse npm audit JSON/i);
+});
+test("ERROR: null parsed input is rejected independently of JSON parsing", () => {
   assert.equal(classifyNpmAudit(null, 0).status, "ERROR");
 });
 test("ERROR: missing severity metadata is rejected", () => {
