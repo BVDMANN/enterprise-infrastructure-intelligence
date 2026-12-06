@@ -45,20 +45,39 @@ def classify(raw_json: str, audit_exit_code: int) -> dict[str, Any]:
             dependency.get("version"),
             dependency.get("vulns"),
         )
-        if not isinstance(name, str) or not isinstance(version, str) or not isinstance(vulns, list):
+        if (
+            not isinstance(name, str) or not name.strip()
+            or not isinstance(version, str) or not version.strip()
+            or not isinstance(vulns, list)
+        ):
             return {
                 "status": "ERROR",
                 "exit_code": 2,
-                "message": "Each dependency must contain name, version and vulns",
+                "message": "Each dependency must contain non-empty name/version and a vulns array",
             }
         for vulnerability in vulns:
-            if not isinstance(vulnerability, dict) or not isinstance(vulnerability.get("id"), str):
+            if not isinstance(vulnerability, dict):
                 return {
                     "status": "ERROR",
                     "exit_code": 2,
                     "message": f"Invalid vulnerability entry for {name}=={version}",
                 }
-            findings.append((name, version, vulnerability))
+            advisory_id = vulnerability.get("id")
+            fix_versions = vulnerability.get("fix_versions", [])
+            if (
+                not isinstance(advisory_id, str) or not advisory_id.strip()
+                or not isinstance(fix_versions, list)
+                or any(not isinstance(item, str) or not item.strip() for item in fix_versions)
+            ):
+                return {
+                    "status": "ERROR",
+                    "exit_code": 2,
+                    "message": f"Invalid vulnerability fields for {name}=={version}",
+                }
+            # Normalize optional display data before returning FINDINGS.
+            normalized = dict(vulnerability)
+            normalized["fix_versions"] = fix_versions
+            findings.append((name, version, normalized))
 
     if audit_exit_code == 0 and findings:
         return {
@@ -103,7 +122,7 @@ def main() -> int:
 
     print(f"Python dependency audit — FINDINGS (report-only): {len(findings)} advisory finding(s).")
     for name, version, vulnerability in findings:
-        fixes = ", ".join(vulnerability.get("fix_versions", [])) or "no fix version listed"
+        fixes = ", ".join(vulnerability["fix_versions"]) or "no fix version listed"
         print(f"- {name}=={version}: {vulnerability['id']} (fix: {fixes})")
     return 0
 
