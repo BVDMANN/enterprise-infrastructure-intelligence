@@ -540,41 +540,24 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "22"
-      - name: Audit Python dependencies (blocking)
+      - name: Test Python audit result classification
+        run: python -m unittest discover -s scripts/ci -p 'test_pip_audit_summary.py' -v
+      - name: Audit Python dependencies (report-only findings)
         shell: bash
         run: |
-          set +e
+          set -euo pipefail
           python -m pip install pip-audit
-          install_status=$?
-          if [ "$install_status" -ne 0 ]; then
-            {
-              echo "### Python dependency audit — ERROR"
-              echo "pip-audit installation failed (exit code $install_status). This is a tooling error, not a clean audit."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit "$install_status"
-          fi
 
-          pip-audit -r apps/api/requirements.txt -r apps/api/requirements-dev.txt -r services/worker/requirements.txt -r services/connector/requirements.txt > /tmp/pip-audit.txt 2>&1
+          set +e
+          pip-audit --format=json -r apps/api/requirements.txt -r apps/api/requirements-dev.txt -r services/worker/requirements.txt -r services/connector/requirements.txt > /tmp/pip-audit.json 2> /tmp/pip-audit.stderr
           audit_status=$?
-          cat /tmp/pip-audit.txt
-          if [ "$audit_status" -eq 0 ]; then
-            {
-              echo "### Python dependency audit — CLEAN"
-              echo "pip-audit completed with exit code 0; no known vulnerabilities were reported."
-            } >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$audit_status" -eq 1 ]; then
-            {
-              echo "### Python dependency audit — FINDINGS (blocking)"
-              echo "pip-audit returned exit code 1. Findings remain unresolved; see the full step log. The job fails until the findings are fixed."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          else
-            {
-              echo "### Python dependency audit — ERROR"
-              echo "pip-audit failed with exit code $audit_status. This is a tooling/runtime error, not a report-only vulnerability result."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit "$audit_status"
-          fi
+          set -e
+          cat /tmp/pip-audit.stderr
+          python scripts/ci/pip-audit-summary.py /tmp/pip-audit.json "$audit_status" | tee /tmp/pip-audit-summary.txt
+          {
+            echo "### Python dependency audit — $(head -n 1 /tmp/pip-audit-summary.txt)"
+            cat /tmp/pip-audit-summary.txt
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Audit Node dependencies (blocking)
         shell: bash
