@@ -530,7 +530,7 @@ jobs:
         run: docker compose down -v
 
   security-audit:
-    name: Dependency audit (blocking)
+    name: Dependency audit (Python findings report-only; npm high/critical blocking)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
