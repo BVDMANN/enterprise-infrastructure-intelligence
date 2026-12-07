@@ -4,8 +4,11 @@ Plateforme SaaS B2B de gestion intelligente des infrastructures informatiques �
 visibilité, contrôle, intelligence opérationnelle et optimisation — pour ETI,
 grandes entreprises et, à terme, administrations.
 
-> **Statut : PHASE 0 — fondations.** Aucun module métier n'est encore implémenté.
-> Voir [PROJECT_STATUS.md](PROJECT_STATUS.md) pour l'état exact.
+> **Statut : fondations Phase 0 intégrées ; Phase 1 en cours.** Les travaux
+> métier et le dashboard évoluent sur des branches et PR distinctes : leur
+> présence dans ces branches ne signifie pas qu'ils sont intégrés à `main`.
+> Consulter [PROJECT_STATUS.md](PROJECT_STATUS.md) pour les fonctionnalités,
+> validations, limites et blocages à jour.
 > Nom de travail provisoire : *Enterprise Infrastructure Intelligence*.
 
 ## Vision (résumé)
@@ -35,7 +38,7 @@ chiffrées, mTLS, identité unique par connecteur). Détail :
 
 ## Démarrage (développement)
 
-Prérequis : Docker + Docker Compose, Node.js 20+, Python 3.12+.
+Prérequis : Docker + Docker Compose, **Node.js 22** (runtime Web), Python 3.12+.
 
 ```bash
 cp .env.example .env        # puis renseigner les valeurs (jamais de secret réel en clair)
