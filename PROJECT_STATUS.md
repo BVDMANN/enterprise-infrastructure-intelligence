@@ -1,3 +1,19 @@
+> **NOTICE DE STATUT — 07/12/2026 (prioritaire sur les instantanés historiques ci-dessous)**
+>
+> Référence de ce contrôle : `main` au commit `d949c845704e5b56654eb6228d9729d02866715c`. Les sections historiques qui suivent décrivent principalement l'audit initial du 24/11/2026 ; elles ne constituent pas un inventaire courant et leurs listes « manquant / prochain » ne doivent pas être interprétées comme l'état actuel.
+>
+> - **Intégré à main** : convergence Phase 0 / P1-A0 via PR [#119](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/119), notamment Node 22 côté Web, publications Compose limitées à `127.0.0.1`, Actions GitHub actualisées et migration Alembic initiale `0001_pg_extensions`.
+> - **Gap runtime/migrator sur main** : le Compose de ce baseline réutilise encore l'utilisateur PostgreSQL commun pour API/Worker ; aucun service one-shot `migrate` ni rôles distincts `eii_runtime` / `eii_migrator` n'y sont présents. Ne pas présenter cette séparation comme intégrée à main. Voir le constat documenté dans [le commentaire #143](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/143#issuecomment-7478777799).
+> - **Frontend candidat, non intégré** : le dashboard et les pages sont développés sur la chaîne [#122](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/122) → [#132](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/132) → [#133](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/133) → [#134](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/134). Les validations CI/source-level ne constituent pas une recette navigateur. Aucune preuve de parcours desktop/mobile avec captures n'est enregistrée dans les éléments vérifiés.
+> - **Hébergement** : aucune preview Vercel privée ni API Render hébergée n'est établie dans les preuves consultées. Aucun déploiement n'est revendiqué.
+> - **P1-A8** : BLOQUANT. La falsification directe des GUC via `set_config` doit être refusée par une protection PostgreSQL intégrée au cycle SQLAlchemy et prouvée par des tests PostgreSQL négatifs avec le rôle runtime réel. La PR [#135](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/135) est une caractérisation du contournement, pas une preuve de correction.
+> - **Audits dépendances** : les PR [#139](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/139) → [#140](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/140) → [#141](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/141) → [#142](https://github.com/BVDMANN/enterprise-infrastructure-intelligence/pull/142) sont des changements candidats en Draft. Findings de vulnérabilités visibles/report-only selon les seuils définis ; erreurs d'outil, d'exécution ou de parsing bloquantes. Leur CI verte ne signifie pas que tous les findings sont corrigés.
+> - **PR historiques #2/#3/#4** : branches empilées et obsolètes par rapport au baseline courant ; les commentaires de réconciliation du 01/12 déconseillent leur intégration en bloc. Extraire uniquement un delta unique après comparaison avec main.
+>
+> Cette notice décrit l'état connu au 07/12/2026 ; recontrôler HEAD, discussions, revues et CI avant toute décision. Distinctions obligatoires : candidat ≠ intégré à main ≠ recette navigateur ≠ déployé ≠ prêt pour la production.
+
+---
+
 # PROJECT_STATUS.md — Enterprise Infrastructure Intelligence
 
 > **ÉTAT COURANT — 01/12/2026 (après intégration PR #119)**
